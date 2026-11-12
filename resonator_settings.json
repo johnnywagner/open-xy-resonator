@@ -1,0 +1,36 @@
+{
+  "_what": "Resonator's final engine settings, read from the mockup's saved sound on 2026-11-12. Keys are the mockup's parameter names (see resonator_dsp_reference.js DEFAULTS). Knob values are 0..1 (readout = floor(100*v), max 99); material is -1..1 (0 = readout 50).",
+  "user_knobs": {
+    "_note": "The four OP-XY knobs. Positions are the player's; these are only where the saved sound sat.",
+    "typePos": { "value": 2.75, "range": "0..8 over 9 bodies, knob readout via TYPE_AT_9" },
+    "stretch": { "value": 0.34, "op_xy_name": "Spread" },
+    "shape":   { "value": 0.79 },
+    "k4":      { "value": 0.58, "design": "scan" }
+  },
+  "fixed_engine_values": {
+    "material": 0, "stiff": 0.6, "noise": 0.08, "color": 0.6, "damping": 0, "modes": 12,
+    "hit": "derived: HIT_MAPS.tuned.all from the Type position (see brief)",
+    "hitScatter": 0.06,
+    "vel": "the note's own velocity on the device (mockup stood in with 0.8)"
+  },
+  "modes_and_options": {
+    "typeOrder": "all",
+    "type_bodies": ["membrane", "bell", "string", "tube", "plate", "pipe", "bowl", "beam", "marimba"],
+    "type_knob_anchors": [0, 0.17, 0.28, 0.44, 0.55, 0.71, 0.79, 0.87, 0.99],
+    "morph": "blend", "typeSmooth": false,
+    "xfade": true,
+    "_xfade": "Shape & Stretch on ringing notes: crossfade (2 slots x 6 modes). 'next strike' (latched per note, 12 modes) is wanted as a shift-menu option.",
+    "hitSrc": "tuned",
+    "k4mode": "scan", "scanEnv": true, "scanEnd": "low", "scanCurve": "exp",
+    "shapeEnv": true, "sweepEnd": "natural", "sweepCurve": "slow",
+    "shapeWide": true,
+    "ceiling": true,
+    "damp": false,
+    "velStiff": 0, "stiffWide": false, "play": "strike", "wide": true
+  },
+  "amp_preset_defaults": {
+    "_note": "The OP-XY's own envelope plays these; ship them as presetDefaults.",
+    "attack": 0, "decay": 0.91, "sustain": 0.32, "release": 0.58,
+    "_times": "mockup curve: atk 0.5 ms*4000^v, dec/rel 20 ms*500^v -> attack ~0.5 ms, decay ~5.7 s, release ~0.74 s"
+  }
+}

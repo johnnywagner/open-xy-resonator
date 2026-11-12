@@ -1,0 +1,638 @@
+function DSP(){
+  const MAXM = 48, NV = 8, FADE = 64;
+  const BEAM_B = [4.730040745, 7.853204624, 10.99560784, 14.13716549];
+  const beamBeta = n => n < 4 ? BEAM_B[n] : (n + 1.5) * Math.PI;
+
+  // free-free beam mode shape, ends = 1, written so large beta stays stable
+  function beamShape(b, x){
+    const c = Math.cos(b), s = Math.sin(b), den = Math.sinh(b) - s;
+    const sigma = (Math.cosh(b) - c) / den;
+    const oneMinus = (-Math.exp(-b) - s + c) / den;          // 1 - sigma
+    const hyp = (oneMinus * Math.exp(b * x) + (1 + sigma) * Math.exp(-b * x)) / 2;
+    return (Math.cos(b * x) - sigma * Math.sin(b * x) + hyp) / 2;
+  }
+  function besselJ(m, x){
+    let t = 1; for (let i = 1; i <= m; i++) t *= x / 2 / i;
+    let s = 0; const q = -x * x / 4;
+    for (let k = 0; k < 80; k++){ s += t; t *= q / ((k + 1) * (k + 1 + m)); if (k > 6 && Math.abs(t) < 1e-15) break; }
+    return s;
+  }
+  // circular membrane: [zero, m]
+  const MEM_UNUSED = [[2.4048,0],[3.8317,1],[5.1356,2],[5.5201,0],[6.3802,3],[7.0156,1],[7.5883,4],[8.4172,2],
+    [8.6537,0],[8.7715,5],[9.7610,3],[9.9361,6],[10.1735,1],[11.0647,4],[11.0864,7],[11.6198,2],
+    [11.7915,0],[12.2251,8],[12.3386,5],[13.0152,3],[13.3237,1],[13.3543,9],[13.5893,6],[14.3725,4]];
+
+  const DEFAULTS = { type:'beam', typePos:5, morph:'blend', xfade:true, typeSmooth:false, scanPure:false, wide:true, scan:-1, wideAmt:null, scanDepth:null, shapeEnv:false, scanEnv:false, scanK:null, sweepEnd:'zero', sweepCurve:'exp', scanCurve:'exp', shapeWide:false, scanEnd:'zero', velStiff:0, stiffWide:false, hitScatter:0, hitJ:0, hitSrc:'knob', typeOrder:'similar', k4:0, k4mode:'off', radiusFlip:false, trim:1, play:'strike', hit:0.3, damping:0, material:0, stiff:0.6,
+    stretch:0.5, noise:0.08, color:0.6, modes:12, shape:0.5, vel:0.8, vol:0.6,
+    atk:0, dec:0.91, sus:0.32, rel:1, ceiling:true, damp:false };
+
+  const TYPES = ['membrane', 'string', 'tube', 'plate', 'pipe', 'beam', 'marimba'];   // by measured similarity; Bar and Marimba at the top, for the shine
+  // p.typeOrder 'discord': most discordant (furthest from a harmonic series, roughest) to least, as measured
+  const ORDERS = { similar:TYPES, discord:['membrane', 'pipe', 'beam', 'plate', 'marimba', 'string', 'tube'],   // discord: tried, dropped
+    // nine bodies: the seven, with Bell beside String (nearest in sound) and Bowl between Pipe and Bar; Bar and Marimba at the top
+    all:['membrane', 'bell', 'string', 'tube', 'plate', 'pipe', 'bowl', 'beam', 'marimba'] };
+  const orderOf = p => ORDERS[p && p.typeOrder] || TYPES;
+  // Shape (0..1, natural at 0.5): one knob that bends each body's geometry its own way
+  //   marimba  0 shallow cut (xylophone, 1:3:6.5) .. 0.5 marimba (1:4:10) .. 1 deep cut (1:5:13)
+  //   beam     0 clamped at one end (a tine) .. 0.5 free bar .. 1 hinged at both ends (1:4:9)
+  //   pipe     the far end's opening: 0 closed (odd harmonics) .. 0.5 about 15% .. 1 open (all)
+  //   tube     below 0.5 blown further from the end (harmonics drop out); above, a wider bore (upper harmonics flatten)
+  //   string   below 0.5 overtones squeezed; above, a stiff wire's (piano-like) stretch
+  //   membrane, plate   aspect: 0 long and narrow (0.4) .. 0.5 0.7 .. 1 square
+  const CF_B = [1.875104, 4.694091, 7.854757, 10.99554];
+  const cfBeta = n => n < 4 ? CF_B[n] : (n + 0.5) * Math.PI;
+  const mix = (a, b, t) => Math.exp((1 - t) * Math.log(a) + t * Math.log(b));
+  // Stretch and Shape are continuous. Both reach the pitch-defining low overtones only partly: the fundamental
+  // never moves, the 1st overtone a quarter as far as the rest, the 2nd half, the 3rd three quarters, from the 4th on fully.
+  const ANCHOR = k => Math.min(1, k / 4);
+  const stretchExp = v => Math.pow(2, 2 * v - 1);
+  const shapeVal = v => Math.min(1, Math.max(0, v));
+  function stepInfo(p, type){              // for the screen: the first overtone as it sounds (Shape and Stretch applied)
+    const raw = rawModes(Object.assign({}, p, { type, shape:shapeVal(p.shape, type) }));
+    return { r: Math.pow(raw[1][0], 1 + (stretchExp(p.stretch) - 1) * ANCHOR(1)) };
+  }
+  const NAT_CACHE = {};
+  const RAW_CACHE = new Map();
+  // p.hitJ: this note's scatter, added to Hit
+  function buildType(p, type){
+    const h0 = p.hit;
+    p = Object.assign({}, p, { type, shape:shapeVal(p.shape, type), hit:Math.min(1, Math.max(0, h0 + (p.hitJ || 0))) });
+    const rk = type + '|' + p.shape.toFixed(4) + '|' + p.hit.toFixed(4) + '|' + p.material.toFixed(4) + (p.shapeWide ? 'w' : '');
+    let raw0 = RAW_CACHE.get(rk);
+    if (!raw0){ raw0 = rawModes(p); if (RAW_CACHE.size > 512) RAW_CACHE.clear(); RAW_CACHE.set(rk, raw0); }
+    const raw = raw0.map(x => x.slice());
+    if (Math.abs(p.shape - 0.5) > 1e-6 && type !== 'membrane' && type !== 'plate' && type !== 'bowl' && type !== 'bell'){
+      // Shape moves the low overtones only partly (ANCHOR). Membrane and plate keep theirs: their mode lists
+      // are re-sorted by Shape, so a mode's neighbour in the natural body is not the same mode.
+      const key = type + Math.round(p.hit * 1000);
+      const nat = NAT_CACHE[key] || (NAT_CACHE[key] = rawModes(Object.assign({}, p, { shape:0.5 })));
+      // stronger Shape: above Stretch 50 the anchor lets go (all of it by 99), where the body is already bell-like
+      const rel = p.shapeWide ? Math.min(1, Math.max(0, (p.stretch - 0.5) * 2)) : 0;
+      for (let k = 1; k < raw.length; k++){ const w = ANCHOR(k) + (1 - ANCHOR(k)) * rel; raw[k] = [Math.exp((1 - w) * Math.log(nat[k][0]) + w * Math.log(raw[k][0]))].concat(raw[k].slice(1)); }
+    }
+    return finishType(p, raw);
+  }
+  function rawModes(p){
+    let raw = [];
+    const h = p.hit, sh = Math.min(1, Math.max(0, p.shape));
+    const type = p.type;
+    if (p.type === 'beam' || p.type === 'marimba'){
+      const x = p.wide ? 0.02 + 0.96 * h : 0.5 * h, b0 = BEAM_B[0];
+      const ff = n => (beamBeta(n) / b0) ** 2;
+      for (let n = 0; n < MAXM; n++){
+        const b = beamBeta(n); let r;
+        if (p.type === 'marimba'){
+          const p2 = sh < 0.5 ? mix(3, 3.99, sh * 2) : mix(3.99, 5, sh * 2 - 1);
+          const p3 = sh < 0.5 ? mix(6.5, 9.92, sh * 2) : mix(9.92, 13, sh * 2 - 1);
+          r = n === 0 ? 1 : n === 1 ? p2 : n === 2 ? p3 : ff(n) * p3 / ff(2);
+        } else {
+          const cf = (cfBeta(n) / CF_B[0]) ** 2, pp = (n + 1) ** 2;
+          r = sh < 0.5 ? mix(cf, ff(n), sh * 2) : mix(ff(n), pp, sh * 2 - 1);
+        }
+        raw.push([r, Math.abs(beamShape(b, x) * beamShape(b, 0.11))]);   // struck at x, heard at a fixed pickup
+      }
+    } else if (p.type === 'string'){
+      const x = p.wide ? 0.02 + 0.96 * h : 0.02 + 0.48 * h;           // along the string: end .. middle (wide: end .. end)
+      const B = !p.shapeWide ? 0.004 * (2 * sh - 1)                  // stiffness: <0 squeezes, >0 stretches the top
+        : sh < 0.5 ? -0.006 * (1 - 2 * sh) : 0.03 * Math.pow(2 * sh - 1, 1.5);   // wider: squeezed to stiff wire (stays in order to 12 modes)
+      for (let n = 1; n <= MAXM; n++)
+        raw.push([n * Math.exp(0.5 * B * (n * n - 1)), Math.abs(Math.sin(n * Math.PI * x) * Math.sin(n * Math.PI * 0.13))]);
+    } else if (p.type === 'pipe' || p.type === 'tube'){
+      // air columns: Material acts as Radius (wider = darker, highs lose more)
+      const o = p.type === 'tube' ? 1 : Math.pow(sh, 2.74);          // pipe: opening of the far end
+      const rad = p.radiusFlip ? -p.material : p.material;
+      const fc = 1.5 + 30 * Math.pow(1 - (rad + 1) / 2, 2);
+      const flat = p.type === 'tube' ? (p.shapeWide ? 0.15 : 0.05) * (2 * sh - 1) : 0;      // tube bore: narrow sharpens the highs, wide flattens
+      // Hit is a mouth shape, as a didgeridoo player's or a talk box's: two formants (vocal-tract resonances) at
+      // harmonic numbers F1, F2 lift the harmonics near them over a lowered floor. 00 neutral, then the vowels
+      // oo .. oh .. ah .. eh .. ee as Hit rises. Only the column's own harmonics: no extra modes.
+      const VOW = [[1.2, 2.6], [1.8, 3.4], [2.8, 4.6], [2.2, 7.0], [1.3, 9.5]];      // oo oh ah eh ee
+      const mix = p.wide ? 1 : Math.min(1, Math.max(0, (h - 0.04) / 0.12));           // neutral below ~4, in by ~16
+      const vp = Math.min(VOW.length - 1, Math.max(0, (h - 0.12) / 0.87 * (VOW.length - 1)));
+      const vi = Math.min(VOW.length - 2, Math.floor(vp)), vf = vp - vi;
+      const F1 = Math.exp((1 - vf) * Math.log(VOW[vi][0]) + vf * Math.log(VOW[vi + 1][0]));
+      const F2 = Math.exp((1 - vf) * Math.log(VOW[vi][1]) + vf * Math.log(VOW[vi + 1][1]));
+      for (let k = 0; k < MAXM; k++){
+        const n = k + 1, r = (k + 0.5 + 0.5 * o) / (0.5 + 0.5 * o) / Math.max(0.35, 1 + flat * (n - 1) / Math.sqrt(n));
+        const pk = (F) => Math.exp(-Math.pow(Math.log2(r / F) / 0.32, 2));
+        let mouth = Math.max(k === 0 ? 0.75 : 0, 0.18 + 1.9 * pk(F1) + 1.5 * pk(F2));   // the fundamental keeps the pitch
+        if (p.wide){                                   // wide: struck along the column, end to (near) the far end
+          const xs = (p.type === 'pipe' ? 0.85 : 0.96) * h + 0.02;
+          mouth = Math.abs(Math.cos(Math.PI * xs * (k + 0.5 + 0.5 * o))) * 0.97 + 0.03;
+        }
+        raw.push([r, (1 - mix + mix * mouth) / Math.sqrt(1 + (r / fc) ** 2), 1 / (1 + (r / fc) ** 2)]);
+      }
+    } else if (p.type === 'bell'){
+      // a church bell, its hum as the note: hum 1, prime 2, tierce 2.4, quint 3, nominal 4, then the upper partials.
+      // Shape: 00 a minor-third bell (tierce 2.38), 50 the usual, 99 a major-third bell (tierce 2.52) with a
+      // sharper quint. Hit: where the clapper lands, lip (00, bright: the nominal and above) to waist (99, the hum
+      // and prime). The hum rings longest, the upper partials die soonest. Shape also squeezes (heavy bell) or
+      // spreads (thin bell) the partials above the nominal. Shape moves it fully: no anchoring.
+      const tierce = sh < 0.5 ? mix(2.30, 2.40, sh * 2) : mix(2.40, 2.52, sh * 2 - 1), quint = mix(2.94, 3.10, sh);
+      const up = sh < 0.5 ? mix(0.9, 1, sh * 2) : mix(1, 1.15, sh * 2 - 1);      // the partials above the nominal: squeezed (heavy) .. spread (thin)
+      const R = [1, 2, tierce, quint, 4, 5.03, 5.34, 6.04, 8.3, 10.6, 12.9, 15.3];
+      const G = [0.55, 0.7, 0.9, 0.35, 1, 0.55, 0.45, 0.4, 0.3, 0.22, 0.16, 0.12];
+      const T = [2.2, 1.4, 1.1, 0.8, 1, 0.65, 0.55, 0.5, 0.4, 0.33, 0.28, 0.24];
+      for (let k = 0; k < MAXM; k++){
+        const r0 = k < R.length ? R[k] : R[R.length - 1] * Math.pow(1.17, k - R.length + 1), r = r0 > 4 ? 4 * Math.pow(r0 / 4, up) : r0;
+        const g = k < G.length ? G[k] : 0.1 * Math.pow(0.8, k - G.length + 1), t = k < T.length ? T[k] : 0.2;
+        const pos = Math.abs(Math.cos(Math.PI * (0.03 + 0.9 * h) * (0.35 + 0.42 * k)));    // nodal rings up the bell
+        raw.push([r, g * (0.3 + 0.7 * pos), t]);
+      }
+    } else if (p.type === 'bowl'){
+      // a singing bowl / wine glass: bending modes n = 2, 3, 4… (ratios 1, 2.83, 5.42, 8.77…), each a pair a hair
+      // apart, so the bowl shimmers as the pair beats. Shape: how far apart (00 none, still; 50 a slow shimmer;
+      // 99 a fast, rough warble). Hit: where round the rim it is struck, which sets how evenly each pair rings,
+      // and so which partials beat.
+      const base = n => n * (n * n - 1) / Math.sqrt(n * n + 1), b2 = base(2), d = 0.014 * sh * sh, ph = 0.6;
+      const th = h * Math.PI / 2;
+      for (let n = 2; raw.length < MAXM; n++){
+        const r = base(n) / b2, dn = d * (1 + 0.15 * (n - 2)), fall = 1 / Math.pow(n - 1, 0.9);
+        const a = Math.abs(Math.cos(n * th) * Math.cos(n * ph)), b = Math.abs(Math.sin(n * th) * Math.sin(n * ph));
+        raw.push([r * (1 - dn / 2), (0.15 + a) * fall]);
+        raw.push([r * (1 + dn / 2), (0.15 + b) * fall]);
+      }
+    } else {
+      // rectangular membrane (f ~ sqrt(m^2 + (n/a)^2)) or plate (f ~ m^2 + (n/a)^2); Shape sets the aspect a
+      const mem = p.type === 'membrane';
+      const a = 0.4 + 0.6 * sh, L = [];
+      const x = p.wide ? 0.05 + 0.9 * h : 0.07 + 0.43 * h, y = p.wide ? 0.88 - 0.8 * h : 0.09 + 0.36 * h;   // wide: corner to corner
+      for (let m = 1; m <= 14; m++) for (let n = 1; n <= 14; n++){
+        const q = m * m + (n * n) / (a * a);
+        L.push([mem ? Math.sqrt(q) : q, Math.abs(Math.sin(m * Math.PI * x) * Math.sin(n * Math.PI * y) * Math.sin(m * Math.PI * 0.21) * Math.sin(n * Math.PI * 0.33))]);
+      }
+      L.sort((u, v) => u[0] - v[0]);
+      const f0 = L[0][0];
+      raw = L.slice(0, MAXM).map(([f, g]) => [f / f0, g]);
+    }
+    return raw;
+  }
+  function finishType(p, raw){
+    const st = stretchExp(p.stretch);                   // Metal's STRETCH: ratio^(1/2) .. ratio .. ratio^2, anchored
+    const count = Math.max(1, Math.min(MAXM, p.modes));
+    const ratio = new Float64Array(MAXM), gain = new Float64Array(MAXM), tmul = new Float64Array(MAXM);
+    let e = 0;
+    for (let k = 0; k < MAXM; k++){
+      const r = Math.pow(raw[k][0], 1 + (st - 1) * ANCHOR(k));
+      const w = k < Math.floor(count) ? 1 : k === Math.floor(count) ? count - Math.floor(count) : 0;
+      ratio[k] = r;
+      let gk = raw[k][1];
+      const wa = p.wide ? (p.wideAmt == null ? 1 : p.wideAmt) : 0;
+      if (wa > 0){                                     // deeper nodes, and edge strikes bright, centre strikes dark
+        gk = Math.pow(gk, 1 + 0.6 * wa);
+        if (k === 0) gk = Math.max(gk, 0.3 * wa * Math.pow(raw[0][1] || 1, 1));   // deeper notches never silence the fundamental
+        const edge = Math.abs(2 * p.hit - 1);          // 1 at either end, 0 at the middle
+        gk *= Math.pow(r, wa * (0.55 * edge - 0.35 * (1 - edge)));
+      }
+      if (p.scan >= 0){                                // Scan: a focus up through the modes, from the fundamental to the top one
+        // stronger Shape: the spotlight stops at 24x the note, where a high Stretch has not pushed the overtones out of hearing
+        const top0 = Math.pow(raw[Math.max(1, Math.min(Math.ceil(count), raw.length) - 1)][0], st), top = p.shapeWide ? Math.min(top0, 24) : top0, R = Math.pow(top, 0.93 * p.scan);
+        const wd = Math.min(0.5, Math.max(0.09, 0.3 * Math.log2(Math.max(1.05, top))));   // crowded bodies get a narrower focus
+        const sdp = p.scanDepth == null ? 1 : p.scanDepth;
+        gk *= (1 - sdp) + sdp * (0.04 + Math.exp(-Math.pow(Math.log2(r / R) / wd, 2)) + (k === 0 ? 0.12 : 0));
+      }
+      gain[k] = gk * w;
+      if (raw[k].length > 2) tmul[k] = raw[k][2];                    // air columns: Radius set level and decay above
+      else if (p.material < 0){
+        // wood, nylon, skin: as a wider Radius does, the strike darkens and the highs die faster
+        const fc = 1 / (p.material * p.material), q = 1 + (r / fc) ** 2;
+        gain[k] /= Math.sqrt(q); tmul[k] = 1 / q;
+      } else {
+        // glass, metal: the strike brightens and the highs outlast the fundamental (decay ∝ f at +100)
+        gain[k] *= Math.pow(r, 0.9 * p.material); tmul[k] = Math.pow(r, p.material);
+      }
+      e += gain[k] * gain[k];
+    }
+    const norm = 1 / Math.sqrt(e + 1e-6);
+    for (let k = 0; k < MAXM; k++) gain[k] *= norm;
+    return { ratio, gain, tmul, used: Math.ceil(count) };
+  }
+  // Type as a knob, typePos 0..6 through TYPES. Two ways between neighbours:
+  //  blend (default): both bodies ring and their outputs crossfade at equal power, so a ringing note
+  //    and a new strike move smoothly from one body to the other. Each type keeps its own bank
+  //    (even types bank 0, odd types bank 1), so a body that is fading in or out keeps ringing.
+  //  glide: every mode slides from one body's frequency, level and ring time to the other's.
+  // Returns two banks of MAXM slots: ratio, input gain, output weight w, ring-time factor.
+  const NS = 2 * MAXM;
+  function buildModes(p){
+    const TYPES = orderOf(p);
+    const pos = Math.max(0, Math.min(TYPES.length - 1, p.typePos));
+    const i = Math.min(TYPES.length - 2, Math.floor(pos)), f = pos - i;
+    const ratio = new Float64Array(NS).fill(1), gain = new Float64Array(NS), w = new Float64Array(NS), tmul = new Float64Array(NS).fill(1);
+    const used = [0, 0], banks = [null, null];
+    const put = (bank, set, weight) => {
+      const o = bank * MAXM;
+      for (let k = 0; k < MAXM; k++){ ratio[o + k] = set.ratio[k]; tmul[o + k] = set.tmul[k]; gain[o + k] = set.gain[k]; w[o + k] = weight; }
+      used[bank] = set.used;
+    };
+    if (p.morph === 'glide'){
+      let set;
+      if (p.typeSmooth) p = Object.assign({}, p, { modes: Math.max(1, Math.floor(p.modes / 2)) });
+      if (f < 1e-4) set = buildType(p, TYPES[i]);
+      else if (f > 1 - 1e-4) set = buildType(p, TYPES[i + 1]);
+      else {
+        const A = buildType(p, TYPES[i]), B = buildType(p, TYPES[i + 1]);
+        set = { ratio:new Float64Array(MAXM), gain:new Float64Array(MAXM), tmul:new Float64Array(MAXM), used:Math.max(A.used, B.used) };
+        let e = 0;
+        for (let k = 0; k < MAXM; k++){
+          set.ratio[k] = Math.exp((1 - f) * Math.log(A.ratio[k]) + f * Math.log(B.ratio[k]));
+          set.tmul[k] = Math.exp((1 - f) * Math.log(A.tmul[k]) + f * Math.log(B.tmul[k]));
+          set.gain[k] = (1 - f) * A.gain[k] + f * B.gain[k]; e += set.gain[k] ** 2;
+        }
+        const norm = 1 / Math.sqrt(e + 1e-9); for (let k = 0; k < MAXM; k++) set.gain[k] *= norm;
+      }
+      put(0, set, 1); banks[0] = 'glide';
+    } else {
+      // the mode budget is shared: as one body fades out it gives its top modes to the one fading in,
+      // so a voice costs the same anywhere on the knob
+      // Smooth Type (p.typeSmooth): every body always gets half the budget, so moving between two types never
+      // takes modes away from either (no thinning mid-way); otherwise a body sitting alone gets the whole budget.
+      const wa = Math.cos(f * Math.PI / 2), wb = Math.sin(f * Math.PI / 2);
+      const M = Math.max(2, p.modes), half = Math.max(1, Math.floor(M / 2));
+      const nb = p.typeSmooth ? half : f > 1 - 1e-4 ? M : Math.max(1, M * f);
+      const na = p.typeSmooth ? half : f < 1e-4 ? M : Math.max(1, M - nb);
+      if (wa > 1e-3){ put(i % 2, buildType(Object.assign({}, p, { modes: na }), TYPES[i]), wa); banks[i % 2] = TYPES[i]; }
+      if (wb > 1e-3){ put((i + 1) % 2, buildType(Object.assign({}, p, { modes: nb }), TYPES[i + 1]), wb); banks[(i + 1) % 2] = TYPES[i + 1]; }
+    }
+    return { ratio, gain, w, tmul, used, banks };
+  }
+
+  const t60 = d => 12 * Math.pow(0.05 / 12, d);       // body ring: 12 s at Damping 00 .. 50 ms at 99          // fixed 4 s ring; Damping shortens it to 50 ms (wider, knockier modes)
+  const envT = { atk: a => 0.0005 * Math.pow(4000, a), dec: d => 0.02 * Math.pow(500, d), rel: r => 0.02 * Math.pow(500, r) };
+
+  // knobs that move mode frequencies glide to their target (≈40 ms) so a ringing note bends smoothly
+  // Material from 50 down to 00 also shortens a solid body's whole ring, 4 s down to about 0.25 s at Damping 0
+  // (the OP-XY's own envelope can't be driven by a machine, so the body itself rings shorter). Pipe, Tube: no change.
+  const GLIDE = ['typePos'];
+  // Stretch and Shape on a ringing note, two ways (p.xfade):
+  //  next strike (default): a note keeps the values it was struck with; up to 12 modes.
+  //  crossfade: when they move, the note crossfades (equal power, XF_TIME) to the new body, brought in as if it had
+  //    been struck with the note; LFOs and sweeps then work inside a note. Two bodies can sound, so 6 modes each.
+  // A voice has two slots (old body, new body), each a full mode set of two banks (two types while Type is
+  // between them): four banks of MAXM.
+  const NSV = 4 * MAXM, XF_TIME = 0.15, FIN = 8;   // FIN: chunks (~11 ms) a body brought into a ringing note fades in over
+  class Engine {
+    constructor(sr){
+      this.sr = sr; this.p = Object.assign({}, DEFAULTS);
+      this.cur = {}; for (const k of GLIDE) this.cur[k] = this.p[k];
+      this.set = buildModes(this.p);
+      this.age = 0; this.seed = 1234567; this.peak = 0; this.sid = 0;
+      this.glideC = 1 - Math.exp(-64 / (0.04 * sr));
+      this.xb = new Float64Array(64); this.vb = new Float64Array(64);
+      this.v = [];
+      const F = () => new Float64Array(NSV);
+      for (let i = 0; i < NV; i++) this.v.push({ on:false, note:60, vel:0,
+        zr:F(), zi:F(), pr:F(), pi:F(), tr:F(), ti:F(), b:F(), og:F(), tog:F(), ftg:F(), ogu:F(), g:F(), f:F(), n:0, fin:[0, 0, 0, 0],
+        env:0, stage:0, gate:false, age:0, pN:0, pI:0, pA:0, nA:0, nD:0, nLp:0, nC:0,
+        fade:0, pending:null, damped:false, bt:[null, null, null, null], t:0, inject:0, snap:0, tc:0.001, amp:0,
+        sl:[{ K:0.5, S:0.5, T:0.5, id:0, set:null }, { K:0.5, S:0.5, T:0.5, id:0, set:null }], act:0, xing:false, xf:0 });
+    }
+    // Shape envelope (p.shapeEnv): knob 00..50 is Shape's whole range, held; 51..99 sweeps each note from the top
+    // of the range (as at 50) back down to the bottom (as at 00), over ~2 s just above 50 shrinking to ~15 ms at 99.
+    // sweepEnd 'natural': it settles on the body's natural shape (0.5) instead of the bottom of the range.
+    // sweepCurve: 'exp' fast then slow, 'lin' straight, 'slow' slow then fast; all three take the same time.
+    shapeAt(K, t){
+      if (!this.p.shapeEnv) return K;
+      const u = Math.min(99, K * 100);
+      if (u <= 50) return u / 50;
+      const tau = 2 * Math.pow(0.0075, (u - 50) / 49), x = Math.min(1, t / (4.6 * tau));
+      const e = this.p.sweepCurve === 'lin' ? 1 - x : this.p.sweepCurve === 'slow' ? 1 - Math.pow(x, 2.5) : Math.exp(-t / tau);
+      const end = this.p.sweepEnd === 'natural' ? 0.5 : 0;
+      return end + (1 - end) * e;
+    }
+    // Scan envelope (p.scanEnv, Knob 4's Scan design): 00..50 the focus held, fundamental .. top overtones;
+    // 51..99 each note starts on the top overtones and the focus sweeps down to the fundamental, timed and
+    // curved as Shape's sweep.
+    scanAt(Q, t){
+      if (!this.p.scanEnv || Q == null) return this.p.scan;
+      const u = Math.min(99, Q * 100);
+      if (u <= 50) return u / 50;
+      const tau = 2 * Math.pow(0.0075, (u - 50) / 49), x = Math.min(1, t / (4.6 * tau));
+      const c = this.p.scanCurve || this.p.sweepCurve, end = this.p.scanEnd === 'low' ? 0.25 : 0;
+      return end + (1 - end) * (c === 'lin' ? 1 - x : c === 'slow' ? 1 - Math.pow(x, 2.5) : Math.exp(-t / tau));
+    }
+    envTau(K){ const u = Math.min(99, K * 100); return u > 50 ? 2 * Math.pow(0.0075, (u - 50) / 49) : Infinity; }
+    modesEff(){ return this.p.xfade ? Math.min(this.p.modes, 6) : this.p.modes; }
+    rebuild(){
+      this.set = buildModes(Object.assign({}, this.p, this.cur));
+      const memo = new Map();
+      for (const v of this.v) if (v.on){
+        for (const sd of v.sl) if (sd.set) sd.set = this.setFor(sd, memo);
+        this.tune(v);
+      }
+    }
+    // a slot's mode set: the knobs as they are now, but its own Stretch and Shape
+    setFor(sd, memo){
+      const sc = this.p.scanEnv && sd.Sc != null ? sd.Sc : this.p.scan, key = sd.S + '|' + sd.T + '|' + sc + '|' + (sd.H || 0);
+      if (memo && memo.has(key)) return memo.get(key);
+      const set = buildModes(Object.assign({}, this.p, this.cur, { shape:sd.S, stretch:sd.T, scan:sc, hitJ:sd.H || 0, modes:this.modesEff() }));
+      if (memo) memo.set(key, set);
+      return set;
+    }
+    setParams(p){
+      this.p = Object.assign({}, this.p, p);
+      // a type change with no note sounding moves at once
+      const quiet = !this.v.some(v => v.on);
+      // (a ringing note always glides, however far: jumping would cut bodies off mid-ring, a click)
+      for (const k of GLIDE) if (quiet) this.cur[k] = this.p[k];
+      this.rebuild();
+    }
+    glide(n){
+      let moved = false;
+      for (const k of GLIDE){
+        const d = this.p[k] - this.cur[k];
+        if (d === 0) continue;
+        const old = this.cur[k];
+        let nv = Math.abs(d) < 1e-4 ? this.p[k] : old + d * this.glideC;
+        // Type: stop on each body for one chunk on the way past it. The body leaving fades to silence there (over
+        // the chunk) before its bank is handed to the next body; jumping past would cut it off mid-ring: a click.
+        if (k === 'typePos' && Math.floor(nv) !== Math.floor(old) && !Number.isInteger(old)){ nv = d > 0 ? Math.floor(nv) : Math.floor(old); this.hold = true; }
+        this.cur[k] = nv; moved = true;
+      }
+      // while gliding, rebuild every 4th chunk (5.8 ms); the poles ramp per sample in between. Always on arrival
+      // and on a body passed.
+      const arrived = GLIDE.every(k => this.cur[k] === this.p[k]);
+      if (moved && (arrived || this.hold || (this.gk = (this.gk || 0) + 1) % 4 === 0)){ this.hold = false; this.rebuild(); }
+      // crossfade mode: start a crossfade where Stretch or Shape moved; advance the ones running
+      for (const v of this.v){
+        if (!v.on || v.fade) continue;
+        if (v.xing){
+          v.xf += n / ((v.xfT || XF_TIME) * this.sr);
+          if (v.xf >= 1){ v.sl[v.act].set = null; v.act = 1 - v.act; v.xing = false; v.xf = 0; }
+          this.tune(v);
+        } else if (this.p.xfade){
+          const a = v.sl[v.act];
+          if (Math.abs(this.p.shape - a.K) > 0.004 || Math.abs(this.p.stretch - a.T) > 0.004 || (this.p.scanEnv && Math.abs(this.p.scanK - a.Q) > 0.004)){
+            const o = v.sl[1 - v.act];
+            o.K = this.p.shape; o.S = this.shapeAt(o.K, v.t / this.sr); o.T = this.p.stretch; o.Q = this.p.scanK; o.Sc = this.scanAt(o.Q, v.t / this.sr); o.H = a.H; o.id = ++this.sid; o.set = this.setFor(o);
+            v.xing = true; v.xf = 0.002; v.xfT = XF_TIME; this.tune(v);
+            // bring the new body in at the energy the old one has now, so the crossfade holds the level
+            const en = slot => { let e = 0; for (let k = slot * NS; k < (slot + 1) * NS; k++) e += (v.zr[k] ** 2 + v.zi[k] ** 2) * v.ogu[k] ** 2; return e; };
+            const eo = en(v.act), ei = en(1 - v.act);
+            if (ei > 1e-20){ const g = Math.sqrt(eo / ei); for (let k = (1 - v.act) * NS; k < (2 - v.act) * NS; k++){ v.zr[k] *= g; v.zi[k] *= g; } }
+          }
+        }
+        // the Shape envelope. Crossfade mode: whenever the shape has moved on by 0.03, crossfade to a body at the
+        // new shape (no overtone slides in pitch), the crossfade quicker for faster sweeps (20 .. 150 ms).
+        const envOn = this.p.shapeEnv || this.p.scanEnv;
+        if (envOn && this.p.xfade){
+          const a = v.sl[v.act];
+          const tau = Math.min(this.p.shapeEnv ? this.envTau(a.K) : Infinity, this.p.scanEnv ? this.envTau(a.Q) : Infinity);
+          if (!v.xing && tau < Infinity){
+            const t = v.t / this.sr, S = this.shapeAt(a.K, t), Sc = this.scanAt(a.Q, t);
+            if (Math.abs(S - a.S) > 0.03 || (this.p.scanEnv && Math.abs(Sc - a.Sc) > 0.03)){
+              const o = v.sl[1 - v.act];
+              o.K = a.K; o.S = S; o.T = a.T; o.Q = a.Q; o.Sc = Sc; o.H = a.H; o.id = ++this.sid; o.set = this.setFor(o);
+              v.xing = true; v.xf = 0.002; v.xfT = Math.min(XF_TIME, Math.max(0.02, tau * 0.25)); this.tune(v);
+              const en = slot => { let e = 0; for (let k = slot * NS; k < (slot + 1) * NS; k++) e += (v.zr[k] ** 2 + v.zi[k] ** 2) * v.ogu[k] ** 2; return e; };
+              const eo = en(v.act), ei = en(1 - v.act);
+              if (ei > 1e-20){ const g = Math.sqrt(eo / ei); for (let k = (1 - v.act) * NS; k < (2 - v.act) * NS; k++){ v.zr[k] *= g; v.zi[k] *= g; } }
+            }
+          }
+        }
+        // next-strike mode has no room for a second body: the shape glides, every 4th chunk, poles ramping between
+        else if (envOn && ((this.ek = (this.ek || 0) + 1) % 4 === 0)){
+          let moved = false;
+          for (const sd of v.sl) if (sd.set){
+            const S = this.shapeAt(sd.K, v.t / this.sr), Sc = this.scanAt(sd.Q, v.t / this.sr);
+            if (Math.abs(S - sd.S) > 0.002 || (this.p.scanEnv && Math.abs(Sc - sd.Sc) > 0.002)){ sd.S = S; sd.Sc = Sc; sd.set = this.setFor(sd); moved = true; }
+          }
+          if (moved) this.tune(v);
+        }
+      }
+    }
+    // each mode is a decaying phasor z <- p z + b x, heard as Im(z): its level does not jump when its
+    // frequency moves (a direct-form two-pole's does). Modes above the ceiling keep ringing, unheard (og = 0).
+    tune(v){
+      const p = this.p, sr = this.sr;
+      const f0 = 440 * Math.pow(2, (v.note - 69) / 12);
+      const ceil = p.ceiling ? 11025 : 0.47 * sr;
+      let T = t60(p.damping);
+      if (v.damped) T = Math.min(T, envT.rel(p.rel) * 0.4);
+      for (let slot = 0; slot < 2; slot++){
+        const sd = v.sl[slot], s = sd.set, base = slot * NS;
+        const w = !s ? 0 : !v.xing ? (slot === v.act ? 1 : 0)
+          : slot === v.act ? Math.cos(v.xf * Math.PI / 2) : Math.sin(v.xf * Math.PI / 2);
+        if (!s || w === 0){                             // an idle slot: silent and at rest
+          for (let k = base; k < base + NS; k++){ v.b[k] = 0; v.tog[k] = 0; v.og[k] = 0; v.g[k] = 0; v.zr[k] = 0; v.zi[k] = 0; }
+          v.bt[slot * 2] = v.bt[slot * 2 + 1] = null;
+          continue;
+        }
+        for (let bank = 0; bank < 2; bank++){
+          const gb = slot * 2 + bank, o = gb * MAXM, id = s.banks[bank] ? s.banks[bank] + '#' + sd.id : null;
+          if (v.bt[gb] !== id){                         // this bank now holds another body
+            // emptied (the body left at a Type boundary): leave it ringing as its gains fade out over the chunk
+            v.bt[gb] = id;
+            if (id){
+              for (let k = o; k < o + MAXM; k++){ v.zr[k] = 0; v.zi[k] = 0; }
+              v.snap |= 1 << gb;
+              if (v.t > 0 && v.pI >= v.pN){ v.inject |= 1 << gb; v.fin[gb] = FIN; }   // a ringing note: bring it in as if struck with the rest
+              else v.fin[gb] = 0;
+            } else { v.fin[gb] = 0; for (let k = o; k < o + MAXM; k++) v.ftg[k] = 0; }
+          }
+          for (let k = o + s.used[bank]; k < o + MAXM; k++){ v.b[k] = 0; v.tog[k] = 0; v.g[k] = 0; }
+        }
+        for (let k = 0; k < NS; k++){
+          if (k % MAXM >= s.used[(k / MAXM) | 0]) continue;
+          const q = base + k, gb = (q / MAXM) | 0;
+          const f = Math.min(f0 * s.ratio[k], 0.49 * sr);
+          v.f[q] = f;
+          const og = w * s.w[k] * (f >= ceil ? 0 : Math.min(1, (ceil - f) / (0.1 * ceil)));
+          const Tb = T;
+          const th = 2 * Math.PI * f / sr, r = Math.exp(-6.9078 / (Math.min(40, Math.max(0.005, Tb * s.tmul[k])) * sr));
+          v.tr[q] = r * Math.cos(th); v.ti[q] = r * Math.sin(th);      // targets: chunk() ramps to them per sample
+          v.ogu[q] = w > 0 ? og / w : 0;                               // the slot's own output gain, before the crossfade
+          v.ftg[q] = og;
+          const ogf = v.fin[gb] > 0 ? og * (1 - v.fin[gb] / FIN) : og;   // fading in, not switched on: no click
+          v.b[q] = s.w[k] > 1e-3 ? s.gain[k] : 0; v.tog[q] = ogf; v.g[q] = s.gain[k] * og;
+          if (v.snap & (1 << gb)){ v.pr[q] = v.tr[q]; v.pi[q] = v.ti[q]; }   // a new body starts on its own poles
+          if (v.inject & (1 << gb)){
+            // the mallet's strike, filtered by its contact time, then decayed for the time since the note began
+            const u = 2 * f * v.tc, m = Math.abs(u - 1) < 1e-6 ? Math.PI / 4 : Math.cos(Math.PI * f * v.tc) / (1 - u * u);
+            const T60 = Math.min(40, Math.max(0.005, Tb * s.tmul[k]));
+            v.zr[q] = v.b[q] * v.amp * m * Math.exp(-6.9078 * v.t / (T60 * sr)); v.zi[q] = 0; v.og[q] = 0;
+          }
+        }
+      }
+      v.inject = 0; v.snap = 0;
+      v.n = NSV;
+    }
+    start(v, note, vel){
+      const p = this.p, sr = this.sr;
+      v.on = true; v.note = note; v.vel = vel; v.gate = true; v.damped = false; v.age = ++this.age;
+      v.zr.fill(0); v.zi.fill(0); v.n = 0; v.bt = [null, null, null, null]; v.fin = [0, 0, 0, 0]; v.t = 0; v.inject = 0;
+      v.act = 0; v.xing = false; v.xf = 0;
+      v.sl[0].K = p.shape; v.sl[0].S = this.shapeAt(p.shape, 0); v.sl[0].T = p.stretch; v.sl[0].Q = p.scanK; v.sl[0].Sc = this.scanAt(p.scanK, 0);
+      v.sl[0].H = p.hitScatter ? (Math.random() * 2 - 1) * p.hitScatter : 0;   // scatter: a mallet never lands twice in the same place
+      v.sl[0].id = ++this.sid; v.sl[0].set = this.setFor(v.sl[0]);
+      v.sl[1].set = null;
+      v.env = 0; v.stage = 1; v.fade = 0; v.pending = null;
+      this.tune(v);
+      v.pr.set(v.tr); v.pi.set(v.ti); v.og.set(v.tog);        // a new note starts on its targets
+      // velocity → stiffness (p.velStiff, in knob units): at velocity 80 the Stiffness knob as set; softer down to
+      // knob − amount at 0, harder up to knob + amount at 99
+      const sOff = p.velStiff ? p.velStiff * (vel < 0.8 ? (vel - 0.8) / 0.8 : (vel - 0.8) / 0.2) : 0;
+      const sEff = Math.min(1, Math.max(0, p.stiff + sOff));
+      // wider range (p.stiffWide): 12 ms (soft felt, a thump) .. 0.06 ms, instead of 3 ms .. 0.06 ms
+      const tc = (p.stiffWide ? 0.012 * Math.pow(0.005, sEff) : 0.003 * Math.pow(0.02, sEff)) * (1.25 - 0.5 * vel);   // 3 ms (felt) .. 0.06 ms (steel)
+      // level per note: what the ceiling and the mallet's own roll-off leave, made up
+      let e = 0, em = 0;
+      for (let k = 0; k < v.n; k++){
+        const u = 2 * v.f[k] * tc, m = Math.abs(u - 1) < 1e-6 ? Math.PI / 4 : Math.cos(Math.PI * v.f[k] * tc) / (1 - u * u);
+        e += v.g[k] ** 2; em += (v.g[k] * m) ** 2;
+      }
+      const boost = Math.min(1000, 1 / Math.sqrt(e + 1e-9)) * Math.min(p.scan >= 0 ? 14 : 4, Math.sqrt((e + 1e-9) / (em + 1e-12)));   // Scan's top focus sits where the mallet barely reaches
+      v.pN = Math.max(1, Math.round(tc * sr)); v.pI = 0; v.pA = boost * vel * Math.PI / (2 * v.pN);
+      v.tc = tc; v.amp = boost * vel;
+      // Knob 4 play modes. bounce: 00..50 a dropped mallet (1..8 strikes, each 28% sooner and 40% softer);
+      // 51..99 a roll while the key is held, 6..28 strikes a second, a little uneven. bow: see the bow below.
+      v.rA = v.pA; v.rN = 0; v.rT = 0; v.rI = 0; v.rRoll = false; v.bowA = 0; v.bowE = 0; v.bowG = 0; v.bowLp = 0; v.bowPh = 0;
+      const u = p.k4;
+      if (p.play === 'bounce' && u > 0.02){
+        if (u <= 0.5){ v.rN = Math.round(1 + (u / 0.5) * 7) - 1; v.rI = 0.13 * sr; v.rT = v.rI; v.rG = 0.6; }
+        else { v.rRoll = true; v.rI = sr / (6 * Math.pow(28 / 6, (u - 0.5) / 0.49)); v.rT = v.rI; v.rG = 0.38; }
+      }
+      if (p.play === 'bow' && u > 0.02){
+        const b = Math.min(1, u / 0.5), pr = Math.max(0, (u - 0.5) / 0.49);        // bow amount, then pressure
+        v.pA *= 1 - 0.85 * b;                                                        // the strike gives way to the bow
+        v.bowA = Math.sqrt(b) * boost * vel * 0.016 * (1 - 0.7 * pr);       // pressure's brighter friction carries more energy
+        v.bowUp = 1 / (0.09 * sr); v.bowE = 0;
+        v.bowC = 1 - Math.exp(-2 * Math.PI * (700 * Math.pow(16, pr)) / sr);       // pressure brightens the friction
+        v.bowGrit = 0.9 * pr * pr;                                                   // and at the top it grinds
+        v.bowInc = (440 * Math.pow(2, (v.note - 69) / 12)) / sr;
+      }
+      v.nA = boost * p.noise * vel * 0.25; v.nD = Math.exp(-1 / (sr * (0.003 + tc * 3)));
+      v.nC = 1 - Math.exp(-2 * Math.PI * (400 * Math.pow(45, p.color)) / sr); v.nLp = 0;
+    }
+    noteOn(note, vel){
+      let v = this.v.find(x => !x.on);
+      if (!v){ v = this.v.reduce((a, b) => (a.pending ? b : b.pending ? a : (a.age < b.age ? a : b))); }
+      if (v.on){ v.fade = FADE; v.pending = { note, vel, off:false }; }
+      else this.start(v, note, vel);
+    }
+    noteOff(note){
+      for (const v of this.v){
+        if (v.pending && v.pending.note === note) v.pending.off = true;
+        else if (v.on && v.gate && v.note === note && !v.fade){
+          v.gate = false; v.stage = 4;
+          if (this.p.damp){ v.damped = true; this.tune(v); }
+        }
+      }
+    }
+    // auto arp: Cmaj7 up and down over three octaves (C3..C6), 16ths, half-step gate
+    setArp(a){
+      if (!this.arp){
+        const up = []; for (let o = 0; o < 3; o++) for (const n of [0, 4, 7, 11]) up.push(48 + 12 * o + n);
+        up.push(84);
+        this.arp = { on:false, bpm:120, seq: up.concat(up.slice(1, -1).reverse()), i:0, t:0, g:0, cur:-1 };
+      }
+      const A = this.arp, was = A.on;
+      Object.assign(A, a);
+      if (A.on && !was){ A.i = 0; A.t = 0; }
+      if (!A.on && was && A.cur >= 0){ this.noteOff(A.cur); A.cur = -1; }
+    }
+    arpStep(n){
+      const A = this.arp; if (!A || !A.on) return;
+      const step = this.sr * 60 / A.bpm / 4;
+      A.g -= n; if (A.g <= 0 && A.cur >= 0){ this.noteOff(A.cur); A.cur = -1; }
+      A.t -= n;
+      if (A.t <= 0){
+        const note = A.seq[A.i++ % A.seq.length];
+        this.noteOn(note, this.p.vel); A.cur = note; A.g = step / 2; A.t += step;
+        this.lastArp = note;
+      }
+    }
+    rand(){ this.seed = (this.seed * 1664525 + 1013904223) >>> 0; return this.seed / 2147483648 - 1; }
+    // Output: plain gain, then a limiter one 64-sample chunk behind (as Metal's), linear below -1 dBFS.
+    // Each chunk ramps from the last gain to the lowest of: what holds it under the threshold, what holds the
+    // next chunk under it, and the last gain recovering by about 1 dB per 100 ms. Below the threshold it does nothing.
+    process(out, len){
+      let pk = 0, active = 0;
+      if (!this.dl){ this.dl = new Float64Array(64); this.nx = new Float64Array(64); this.lg = 1; }
+      const thr = 0.891, rec = Math.pow(10, 1 / 20 * 64 / (0.1 * this.sr));
+      for (let o = 0; o < len; o += 64){
+        const n = Math.min(64, len - o);
+        this.glide(n);
+        this.arpStep(n);
+        active = this.chunk(out, o, n);
+        const vol = 0.5 * this.p.vol;
+        let pn = 0, pd = 0;
+        for (let i = 0; i < n; i++){ const x = out[o + i] * vol; this.nx[i] = x; const a = Math.abs(x); if (a > pn) pn = a; }
+        for (let i = 0; i < n; i++){ const a = Math.abs(this.dl[i]); if (a > pd) pd = a; }
+        const g1 = Math.min(1, thr / Math.max(pd, 1e-9), thr / Math.max(pn, 1e-9), this.lg * rec), g0 = this.lg;
+        for (let i = 0; i < n; i++){
+          const y = this.dl[i] * (g0 + (g1 - g0) * (i + 1) / n);
+          out[o + i] = y; const a = Math.abs(y); if (a > pk) pk = a;
+          this.dl[i] = this.nx[i];
+        }
+        this.lg = g1; this.gr = g1;
+      }
+      this.peak = Math.max(pk, this.peak * 0.9);
+      this.active = active;
+    }
+    chunk(out, o, len){
+      const p = this.p, sr = this.sr, xb = this.xb, vb = this.vb;
+      out.fill(0, o, o + len);
+      const atkInc = 1 / (envT.atk(p.atk) * sr);
+      const decC = Math.exp(-6.9078 / (envT.dec(p.dec) * sr));
+      const relC = Math.exp(-6.9078 / (envT.rel(p.rel) * sr));
+      let active = 0;
+      for (const v of this.v){
+        if (!v.on) continue;
+        active++; v.t += len;
+        for (let gb = 0; gb < 4; gb++) if (v.fin[gb] > 0){          // advance a fade-in
+          v.fin[gb]--; const a = 1 - v.fin[gb] / FIN;
+          for (let q = gb * MAXM; q < (gb + 1) * MAXM; q++) v.tog[q] = v.ftg[q] * a;
+        }
+        let any = false;
+        for (let i = 0; i < len; i++){
+          let x = 0;
+          if (v.pI < v.pN){ x = v.pA * Math.sin(Math.PI * (v.pI + 0.5) / v.pN); v.pI++; }
+          if (v.rI && (v.rN > 0 || (v.rRoll && v.gate))){         // the next bounce or roll stroke
+            if (--v.rT <= 0){
+              if (v.rRoll){ v.pA = v.rA * v.rG * (0.85 + 0.3 * Math.random()); v.rT = v.rI * (0.9 + 0.2 * Math.random()); }
+              else { v.rA *= v.rG; v.pA = v.rA; v.rI *= 0.72; v.rT = v.rI; v.rN--; }
+              v.pI = 0;
+            }
+          }
+          if (v.bowA){                                            // the bow: friction noise, swelling in, held while the key is
+            if (v.gate){ v.bowE += v.bowUp; if (v.bowE > 1) v.bowE = 1; } else { v.bowE *= 0.9995; if (v.bowE < 1e-4) v.bowA = 0; }
+            v.bowLp += v.bowC * (this.rand() - v.bowLp);
+            let f = v.bowLp;
+            if (v.bowGrit){ v.bowPh += v.bowInc * (0.97 + 0.06 * Math.random()); if (v.bowPh >= 1){ v.bowPh -= 1; v.bowG = this.rand(); }
+              f += v.bowGrit * v.bowG * (v.bowPh < 0.15 ? 1 : 0); }            // stick-slip grabs at the note's rate
+            x += v.bowA * v.bowE * f;
+          }
+          if (v.nA > 1e-6){ v.nLp += v.nC * (this.rand() - v.nLp); x += v.nLp * v.nA; v.nA *= v.nD; }
+          xb[i] = x; vb[i] = 0; if (x !== 0) any = true;
+        }
+        for (let k = 0; k < v.n; k++){
+          let pr = v.pr[k], pi = v.pi[k], og = v.og[k];
+          const b = any ? v.b[k] : 0, dr = (v.tr[k] - pr) / len, di = (v.ti[k] - pi) / len, dg = (v.tog[k] - og) / len;
+          v.pr[k] = v.tr[k]; v.pi[k] = v.ti[k]; v.og[k] = v.tog[k];
+          let zr = v.zr[k], zi = v.zi[k];
+          if (b === 0 && zr * zr + zi * zi < 1e-14) continue;
+          for (let i = 0; i < len; i++){
+            pr += dr; pi += di; og += dg;
+            const nr = pr * zr - pi * zi + b * xb[i];
+            zi = pr * zi + pi * zr; zr = nr;
+            vb[i] += og * zi;
+          }
+          v.zr[k] = zr; v.zi[k] = zi;
+        }
+        for (let i = 0; i < len; i++){
+          if (v.stage === 1){ v.env += atkInc; if (v.env >= 1){ v.env = 1; v.stage = 2; } }
+          else if (v.stage === 2){ v.env = p.sus + (v.env - p.sus) * decC; }
+          else if (v.stage === 4){ v.env *= relC; }
+          let g = v.env * (p.trim || 1);
+          if (v.fade > 0){ g *= v.fade / FADE; v.fade--; if (v.fade === 0){ const pd = v.pending; this.start(v, pd.note, pd.vel); if (pd.off) this.noteOff(pd.note); } }
+          out[o + i] += vb[i] * g;
+        }
+        if (!v.fade && ((v.stage === 4 && v.env < 1e-4) || (v.stage === 2 && p.sus < 1e-4 && v.env < 1e-4))) v.on = false;
+      }
+      return active;
+    }
+  }
+  return { Engine, buildModes, DEFAULTS, MAXM, NS, NV, t60, TYPES, ORDERS, orderOf, stepInfo, shapeVal, stretchExp };
+}
+if (typeof module !== "undefined") module.exports = DSP;

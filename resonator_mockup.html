@@ -1,0 +1,1507 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, user-scalable=no">
+<title>Resonator — modal engine sketch for the OP-XY</title>
+<style>
+  :root{
+    --bg:#161618; --panel:#212124; --line:#323236; --text:#ececec; --dim:#8b8b92;
+    --c1:#4a8cff; --c2:#34c47a; --c3:#e9e9e9; --c4:#ff7a3d;
+    --mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  }
+  *{box-sizing:border-box; -webkit-tap-highlight-color:transparent}
+  html,body{margin:0; background:var(--bg); color:var(--text);
+    font:14px/1.35 system-ui,-apple-system,"Segoe UI",sans-serif}
+  body{user-select:none; -webkit-user-select:none; touch-action:manipulation}
+  .wrap{max-width:860px; margin:0 auto; padding:14px 14px 0}
+  header{display:flex; align-items:baseline; gap:10px; flex-wrap:wrap}
+  h1{font-size:20px; margin:0; letter-spacing:.02em}
+  header .sub{color:var(--dim); font-size:12.5px}
+  #start{margin:12px 0; width:100%; padding:14px; border:0; border-radius:10px;
+    background:var(--c4); color:#111; font-weight:650; font-size:15px; cursor:pointer}
+  #start.hidden{display:none}
+  .row{display:flex; gap:8px; flex-wrap:wrap; align-items:center}
+  .seg{display:grid; grid-template-columns:repeat(4,1fr); background:var(--panel); border-radius:10px; padding:3px; gap:3px; flex:1; min-width:280px}
+  @media (min-width:640px){ .seg{grid-template-columns:repeat(7,1fr)} }
+  .seg button{flex:1; border:0; background:transparent; color:var(--dim); padding:9px 4px;
+    border-radius:8px; font:inherit; font-weight:600; cursor:pointer}
+  .seg button.on{background:#38383d; color:var(--text)}
+  select{background:var(--panel); color:var(--text); border:1px solid var(--line);
+    border-radius:10px; padding:9px 10px; font:inherit}
+  canvas#modes{width:100%; height:120px; display:block; background:var(--panel);
+    border-radius:10px; margin-top:10px}
+  .chartnote{display:flex; justify-content:space-between; gap:10px; white-space:nowrap; overflow:hidden; color:var(--dim); font-size:11.5px;
+    font-family:var(--mono); margin:4px 2px 0}
+  .tabrow{display:flex; gap:6px; margin-top:12px; align-items:stretch}
+  .tabrow .tabs{flex:1; margin-top:0}
+  #reset{border:1px solid var(--line); background:transparent; color:var(--dim); padding:8px 10px; border-radius:9px; font:inherit; font-size:13px; font-weight:600; cursor:pointer; white-space:nowrap}
+  #reset.arm{border-color:var(--c4); color:var(--c4)}
+  .tabs{display:flex; gap:6px; margin-top:12px}
+  .tabs button{flex:1; border:1px solid var(--line); background:transparent; color:var(--dim);
+    padding:8px 4px; border-radius:9px; font:inherit; font-size:13px; font-weight:600; cursor:pointer}
+  .tabs button.on{color:var(--text); border-color:#5a5a62; background:var(--panel)}
+  .enc{display:grid; grid-template-columns:1fr 1fr; gap:8px; margin-top:8px}
+  @media (min-width:640px){ .enc{grid-template-columns:repeat(4,1fr)} }
+  .knob{background:var(--panel); border-radius:10px; padding:9px 10px 6px}
+  .knob .top{display:flex; justify-content:space-between; align-items:center}
+  .knob.owned{opacity:.55}
+  .knob .name{font-weight:600; font-size:13px; display:flex; align-items:center; gap:6px}
+  .knob .dot{width:9px; height:9px; border-radius:50%}
+  .knob .val{font-family:var(--mono); font-size:15px}
+  .vrange{position:relative; height:6px; margin:2px 7px 3px; border-radius:3px; background:var(--line)}
+  .vrange .band{position:absolute; top:0; bottom:0; border-radius:3px; background:var(--c3); opacity:.45}
+  .vrange .now{position:absolute; top:-3px; width:3px; height:12px; margin-left:-1.5px; border-radius:2px; background:var(--c3)}
+  .knob .hint{color:var(--dim); font-size:11px; min-height:14px; font-family:var(--mono)}
+  input[type=range]{-webkit-appearance:none; appearance:none; width:100%; height:30px; background:transparent; margin:2px 0}
+  input[type=range]::-webkit-slider-runnable-track{height:4px; background:#3a3a40; border-radius:2px}
+  input[type=range]::-moz-range-track{height:4px; background:#3a3a40; border-radius:2px}
+  input[type=range]::-webkit-slider-thumb{-webkit-appearance:none; width:22px; height:22px; border-radius:50%;
+    background:var(--k,#fff); margin-top:-9px; border:0}
+  input[type=range]::-moz-range-thumb{width:22px; height:22px; border-radius:50%; background:var(--k,#fff); border:0}
+  .opts{display:flex; gap:14px; flex-wrap:wrap; margin-top:10px; color:var(--dim); font-size:12.5px}
+  .opts label{display:flex; gap:6px; align-items:center; cursor:pointer}
+  .opts input{accent-color:var(--c4); width:16px; height:16px}
+  .opts select{padding:5px 6px; font-size:12.5px}
+  .status{display:flex; gap:14px; flex-wrap:wrap; margin-top:8px; font-family:var(--mono); font-size:11.5px; color:var(--dim)}
+  .meter{flex:1; min-width:120px; height:6px; background:#2b2b30; border-radius:3px; overflow:hidden; align-self:center}
+  .meter i{display:block; height:100%; width:0; background:var(--c2); transition:width .05s}
+  .kbbar{display:flex; justify-content:space-between; align-items:center; margin:14px 0 6px; gap:8px}
+  .kbbar button{background:var(--panel); color:var(--text); border:1px solid var(--line); border-radius:8px;
+    padding:7px 13px; font:inherit; font-weight:700; cursor:pointer}
+  .kbbar span{font-family:var(--mono); color:var(--dim); font-size:12px}
+  #kb{position:relative; height:150px; touch-action:none; margin-bottom:10px}
+  .wk,.bk{position:absolute; top:0; border-radius:0 0 6px 6px}
+  .wk{background:#e8e6e1; height:100%; border:1px solid #9a9893}
+  .bk{background:#232326; height:60%; z-index:2; border:1px solid #000}
+  .wk.down{background:#ffb48f} .bk.down{background:#c85a2a}
+  .wk em{position:absolute; bottom:6px; left:0; right:0; text-align:center; font-style:normal; font-size:10px; color:#777; font-family:var(--mono)}
+  .links{grid-column:1 / -1; display:flex; flex-direction:column; gap:8px}
+  .lhelp{margin:0 2px 2px; color:var(--dim); font-size:12px; line-height:1.45}
+  .link{background:var(--panel); border-radius:10px; padding:9px 10px}
+  .link.off .dep{opacity:.35}
+  .lrow{display:flex; align-items:center; gap:6px}
+  .lrow select{flex:1; min-width:0; padding:7px 6px; font-size:13px}
+  .lrow .ln{width:9px; height:9px; border-radius:50%; flex:none}
+  .lrow .arrow{color:var(--dim)}
+  .lrow .pol{width:38px; height:34px; border-radius:8px; border:1px solid var(--line); background:#2c2c31; color:var(--text); font:inherit; font-size:18px; font-weight:700; cursor:pointer}
+  .dep{display:flex; align-items:center; gap:8px; margin-top:2px}
+  .dep select{flex:1; padding:5px 6px; font-size:12.5px}
+  .now{margin-top:4px; color:var(--dim); font-size:12px; font-family:var(--mono); min-height:15px}
+  .dep label{width:96px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; color:var(--dim); font-size:12px; font-family:var(--mono)}
+  .dep span{width:38px; text-align:right; font-family:var(--mono)}
+  .arpbar{display:flex; align-items:center; gap:10px; margin-top:12px; background:var(--panel); border-radius:10px; padding:8px 10px}
+  .arpbar button{border:0; border-radius:8px; padding:9px 14px; font:inherit; font-weight:700; background:#38383d; color:var(--text); cursor:pointer; white-space:nowrap}
+  .arpbar button.on{background:var(--c2); color:#0d1f15}
+  .arpinfo{color:var(--dim); font-size:12px; font-family:var(--mono); white-space:nowrap}
+  .arpbar input{flex:1; min-width:60px; height:26px}
+  #bpmv{font-family:var(--mono); width:30px; text-align:right}
+  #preset, #mine{flex:1; min-width:0}
+  .savebar{margin-top:8px}
+  .savebar input{flex:1; min-width:0; background:var(--panel); color:var(--text); border:1px solid var(--line); border-radius:10px; padding:9px 10px; font:inherit}
+  .savebar button{border:1px solid var(--line); border-radius:10px; padding:9px 14px; font:inherit; font-weight:600; background:var(--panel); color:var(--text); cursor:pointer}
+  .savebar button:disabled{opacity:.4; cursor:default}
+  .savestat{color:var(--dim); font-size:11.5px; font-family:var(--mono); min-height:15px; margin:4px 2px 0}
+  details{margin:6px 0 24px; color:var(--dim); font-size:13px}
+  details summary{cursor:pointer; color:var(--text); font-weight:600; padding:6px 0}
+  details p, details li{line-height:1.5}
+  code{font-family:var(--mono); font-size:12px; color:#cfcfd4}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <h1>Resonator</h1>
+    <span class="sub">mallet → modal resonator · a float sketch of the OP-XY engine</span>
+  </header>
+
+
+  <div class="arpbar">
+    <button id="arp">▶ Arp</button>
+    <span class="arpinfo">Cmaj7 · C3–C6 · 16ths</span>
+    <input type="range" id="bpm" min="40" max="240" step="1" value="120"><span id="bpmv">120</span>
+  </div>
+  <div class="row" style="margin-top:8px">
+    <select id="preset" aria-label="Preset"></select>
+    <select id="mine" aria-label="My sounds"><option value="">My sounds…</option></select>
+  </div>
+  <div class="row savebar">
+    <input id="sname" type="text" maxlength="40" placeholder="Name this sound" autocomplete="off">
+    <button id="save">Save</button>
+    <button id="del" disabled>Delete</button>
+  </div>
+  <div class="savestat" id="savestat"></div>
+  <canvas id="modes"></canvas>
+  <div class="chartnote"><span id="chartinfo">C4</span><span>height = level · bright = long ring</span></div>
+
+  <div class="tabrow"><div class="tabs" id="tabs"></div><button id="reset" title="Reset the Sound and Amp knobs and clear the links">Reset</button></div>
+  <div class="enc" id="enc"></div>
+
+  <div class="opts">
+    <label>Shape &amp; Stretch on ringing notes
+      <select id="xfade"><option value="1" selected>crossfade (6 modes)</option><option value="0">next strike (12 modes)</option></select></label>
+    <label>Knob 4 <select id="k4mode"><option value="off">off</option><option value="bipolar">Strike ±: Hit ← 50 → Scan</option><option value="split">Strike split: Hit then Scan</option><option value="scan">Scan: overtone focus</option><option value="scanlink">Scan + Hit linked: focus up, strike centre to edge</option></select></label>
+    <label><input type="checkbox" id="spure"> Strike ± / split: Scan leaves Hit to the Hit knob</label>
+    <label>Scan sweep curve <select id="sccur"><option value="exp">fast, then slow</option><option value="lin">straight</option><option value="slow">slow, then fast</option></select></label>
+    <label><input type="checkbox" id="shwide"> Stronger Shape (String &amp; Tube wider; Bar &amp; Marimba at high Stretch)</label>
+    <label><input type="checkbox" id="scend"> Scan sweep ends on the low overtones</label>
+    <label><input type="checkbox" id="scenv"> Scan: 00–50 held, 51–99 a sweep down each note</label>
+    <label><input type="checkbox" id="shenv"> Shape: 00–50 held, 51–99 a sweep down each note</label>
+    <label><input type="checkbox" id="swnat"> sweep ends at the natural shape</label>
+    <label>Shape sweep curve <select id="swcur"><option value="exp">fast, then slow</option><option value="lin">straight</option><option value="slow">slow, then fast</option></select></label>
+    <label>Type bodies <select id="tset"><option value="similar">7</option><option value="all">9 (+ Bell, Bowl)</option></select></label>
+    <label><input type="checkbox" id="tsmooth"> Smooth Type (half the modes per body, always)</label>
+    <label><input type="checkbox" id="glide"> Type glides overtones (instead of crossfading bodies)</label>
+    <label><input type="checkbox" id="ceiling" checked> 11 kHz ceiling (as on device)</label>
+    <label>Hit <select id="hitsrc"><option value="knob">fixed (the Hit knob)</option><option value="tuned">follows Type: tuned</option><option value="sections">follows Type: sections</option></select></label>
+    <label>Hit scatter <select id="hitsc"><option value="0">off</option><option value="0.03">± 3</option><option value="0.06">± 6</option><option value="0.1">± 10</option></select></label>
+    <label hidden><input type="checkbox" id="stwide"> Wider Stiffness range (soft end to 12 ms)</label>
+    <label hidden>Velocity → Stiffness <select id="velst"><option value="0">off</option><option value="0.15">± 15</option><option value="0.3">± 30</option><option value="0.5">± 50</option></select></label>
+    <label><input type="checkbox" id="damp"> Damp ring on key-up (needs SDK 1.12’s key-up event)</label>
+  </div>
+  <div class="status">
+    <span id="voices">voices 0/8</span>
+    <span id="cpu">est. CPU –</span>
+    <div class="meter"><i id="meter"></i></div>
+    <label style="display:flex;align-items:center;gap:6px">vol <input type="range" id="vol" min="0" max="1" step="0.01" style="width:90px;height:22px"></label>
+  </div>
+
+  <div class="kbbar">
+    <button id="octdn">−</button>
+    <span id="octlbl">octave 4</span>
+    <button id="octup">+</button>
+  </div>
+  <div id="kb"></div>
+
+  <details>
+    <summary>What this is (and what maps to the OP-XY)</summary>
+    <p>A float, browser version of the simplified engine: a mallet (a half-sine pulse whose width is set by Stiffness, plus a short filtered noise burst) striking one bank of up to 24 two-pole modes. The seven types follow Collision's list. Mode ratios come from standard physics: a free–free beam, a tuned bar (1 : 4 : 10), an ideal string (harmonic), a rectangular drumhead and a rectangular plate, a pipe closed at one end, and a tube open at both ends. <b>Shape</b> bends each one's geometry its own way (49.5 is the natural form): the marimba's undercut (xylophone-like to deep), the bar's ends (a clamped tine to hinged), the pipe's far-end opening, the tube's drive point or bore, the string's stiffness, the drumhead's and plate's aspect. Hit runs the whole body end to end (on Pipe and Tube, along the column), with deep notches where it crosses an overtone's still points, edge strikes bright and the middle dark. Material becomes Radius on Pipe and Tube, as in Collision.</p>
+    <ul>
+      <li><b>Type</b> is a knob: it runs Membrane → String → Tube → Plate → Marimba → Beam → Pipe (ordered and spaced by how much the sound changes between them), and between two types the two bodies ring together and crossfade at equal power, so the sound passes smoothly from one to the other (in-between, CPU doubles). Tick \"Type glides overtones\" to slide each overtone from one body's frequency to the other's instead. The buttons jump straight to a type. <b>Hit</b> sets each mode's level from its shape at the strike point (edge → centre). Centre hits on a membrane leave only the round modes.</li>
+      <li>Note length comes from the <b>Amp</b> page, which stands in for the OP-XY's own envelope; the resonator rings for a fixed 4 s underneath. <b>Damping</b> (Tone page) shortens that ring for dead, knocky sounds: damped modes are wider and less pitched, which a volume envelope can't fake. <b>Material</b> works as in Collision/Chromaphone: at 0 every mode rings for the same time; turning it down makes higher modes die sooner (wood, nylon, skin), turning it up makes them outlast the fundamental (glass, metal), up to decay time ∝ frequency at +100. <b>Stretch</b> (from Metal) bends the ratios: ratio<sup>½</sup> at 0, natural at 50, ratio² at 99. Stretch and Shape leave the pitch-defining low overtones mostly in place (the 1st overtone moves a quarter as far, the 2nd half, the 3rd three quarters) and apply at the next strike: a ringing note keeps the body it was struck with.</li>
+      <li>Presets carry their envelope, as Metal's do on the device.</li>
+      <li>Modes stop at 12, the OP-XY budget; between two types the 12 are shared, so a voice costs the same anywhere on the Type knob. 8 voices; a stolen voice fades over 64 samples (1.45 ms) and restarts from silence, as Metal does.</li>
+      <li><b>CPU line</b>: a design estimate for the port, about 3,500 fixed plus 900 per mode per voice block, against the SDK's 15,000 aim. It is constant by design (see port notes), not measured.</li>
+    </ul>
+    <p>On iPhone, turn the silent switch off or you won't hear it.</p>
+  </details>
+  <details>
+    <summary>Port notes: keeping the CPU flat on the OP-XY</summary>
+    <p>Metal's spikes come from work that only runs on some blocks, on top of a held voice's ~9k instructions:</p>
+    <ul>
+      <li><b>Note-on blocks</b> run the whole set-up (pitch, every mode's coefficients from log2/exp2/sine, make-up) plus STRIKE's extra copy of the modes, and skip the cheap "calm" path: about 16–20k against ~9k held.</li>
+      <li><b>Knob moves</b>: any change to STRETCH's word, or the pitch moving more than ~3.4 cents (bends, glides, vibrato), reruns the set-up for every sounding voice in that block, every block, for as long as it moves.</li>
+      <li><b>The overflow pass</b>: a block where a partial sum wraps runs its modes twice; strikes and loud blocks take the slower "noted" path.</li>
+      <li><b>Chords</b>: several voices starting in one block stack their note-on costs.</li>
+    </ul>
+    <p>Resonator avoids them by making every block cost the same:</p>
+    <ul>
+      <li><b>Same work every block.</b> Each mode's pole comes from the pitch increment times a stored ratio (one multiply) and table sine/cosine and decay, about 60 instructions, redone every block whether anything moved or not. No conditional set-up, so nothing to spike; knob glides come for free.</li>
+      <li><b>Strike through the same loop.</b> The mallet is a few samples into each mode's input; no separate strike copy, no note-on pass.</li>
+      <li><b>No second pass.</b> Phasor modes cannot grow past their input; keep 2–3 guard bits in their state and saturate once at the output. Every note starts from silence (as Metal now does).</li>
+      <li><b>Fixed mode count.</b> 12 modes per voice, shared between two bodies while the Type knob is between them. Shape's per-type geometry comes from precomputed ratio tables over the knob (17 points per type), interpolated: never sorted or solved on the device.</li>
+      <li><b>Estimate:</b> ~3,500 fixed + ~900 per mode (half rate, as Metal) ≈ 14,300 a voice block at 12 modes, under the SDK's 15,000 aim, with the peak equal to the average. To be confirmed with the SDK's profiler.</li>
+    </ul>
+  </details>
+</div>
+
+<script>
+/* ---------- DSP: shared by the AudioWorklet and the fallback ---------- */
+function DSP(){
+  const MAXM = 48, NV = 8, FADE = 64;
+  const BEAM_B = [4.730040745, 7.853204624, 10.99560784, 14.13716549];
+  const beamBeta = n => n < 4 ? BEAM_B[n] : (n + 1.5) * Math.PI;
+
+  // free-free beam mode shape, ends = 1, written so large beta stays stable
+  function beamShape(b, x){
+    const c = Math.cos(b), s = Math.sin(b), den = Math.sinh(b) - s;
+    const sigma = (Math.cosh(b) - c) / den;
+    const oneMinus = (-Math.exp(-b) - s + c) / den;          // 1 - sigma
+    const hyp = (oneMinus * Math.exp(b * x) + (1 + sigma) * Math.exp(-b * x)) / 2;
+    return (Math.cos(b * x) - sigma * Math.sin(b * x) + hyp) / 2;
+  }
+  function besselJ(m, x){
+    let t = 1; for (let i = 1; i <= m; i++) t *= x / 2 / i;
+    let s = 0; const q = -x * x / 4;
+    for (let k = 0; k < 80; k++){ s += t; t *= q / ((k + 1) * (k + 1 + m)); if (k > 6 && Math.abs(t) < 1e-15) break; }
+    return s;
+  }
+  // circular membrane: [zero, m]
+  const MEM_UNUSED = [[2.4048,0],[3.8317,1],[5.1356,2],[5.5201,0],[6.3802,3],[7.0156,1],[7.5883,4],[8.4172,2],
+    [8.6537,0],[8.7715,5],[9.7610,3],[9.9361,6],[10.1735,1],[11.0647,4],[11.0864,7],[11.6198,2],
+    [11.7915,0],[12.2251,8],[12.3386,5],[13.0152,3],[13.3237,1],[13.3543,9],[13.5893,6],[14.3725,4]];
+
+  const DEFAULTS = { type:'beam', typePos:5, morph:'blend', xfade:true, typeSmooth:false, scanPure:false, wide:true, scan:-1, wideAmt:null, scanDepth:null, shapeEnv:false, scanEnv:false, scanK:null, sweepEnd:'zero', sweepCurve:'exp', scanCurve:'exp', shapeWide:false, scanEnd:'zero', velStiff:0, stiffWide:false, hitScatter:0, hitJ:0, hitSrc:'knob', typeOrder:'similar', k4:0, k4mode:'off', radiusFlip:false, trim:1, play:'strike', hit:0.3, damping:0, material:0, stiff:0.6,
+    stretch:0.5, noise:0.08, color:0.6, modes:12, shape:0.5, vel:0.8, vol:0.6,
+    atk:0, dec:0.91, sus:0.32, rel:1, ceiling:true, damp:false };
+
+  const TYPES = ['membrane', 'string', 'tube', 'plate', 'pipe', 'beam', 'marimba'];   // by measured similarity; Bar and Marimba at the top, for the shine
+  // p.typeOrder 'discord': most discordant (furthest from a harmonic series, roughest) to least, as measured
+  const ORDERS = { similar:TYPES, discord:['membrane', 'pipe', 'beam', 'plate', 'marimba', 'string', 'tube'],   // discord: tried, dropped
+    // nine bodies: the seven, with Bell beside String (nearest in sound) and Bowl between Pipe and Bar; Bar and Marimba at the top
+    all:['membrane', 'bell', 'string', 'tube', 'plate', 'pipe', 'bowl', 'beam', 'marimba'] };
+  const orderOf = p => ORDERS[p && p.typeOrder] || TYPES;
+  // Shape (0..1, natural at 0.5): one knob that bends each body's geometry its own way
+  //   marimba  0 shallow cut (xylophone, 1:3:6.5) .. 0.5 marimba (1:4:10) .. 1 deep cut (1:5:13)
+  //   beam     0 clamped at one end (a tine) .. 0.5 free bar .. 1 hinged at both ends (1:4:9)
+  //   pipe     the far end's opening: 0 closed (odd harmonics) .. 0.5 about 15% .. 1 open (all)
+  //   tube     below 0.5 blown further from the end (harmonics drop out); above, a wider bore (upper harmonics flatten)
+  //   string   below 0.5 overtones squeezed; above, a stiff wire's (piano-like) stretch
+  //   membrane, plate   aspect: 0 long and narrow (0.4) .. 0.5 0.7 .. 1 square
+  const CF_B = [1.875104, 4.694091, 7.854757, 10.99554];
+  const cfBeta = n => n < 4 ? CF_B[n] : (n + 0.5) * Math.PI;
+  const mix = (a, b, t) => Math.exp((1 - t) * Math.log(a) + t * Math.log(b));
+  // Stretch and Shape are continuous. Both reach the pitch-defining low overtones only partly: the fundamental
+  // never moves, the 1st overtone a quarter as far as the rest, the 2nd half, the 3rd three quarters, from the 4th on fully.
+  const ANCHOR = k => Math.min(1, k / 4);
+  const stretchExp = v => Math.pow(2, 2 * v - 1);
+  const shapeVal = v => Math.min(1, Math.max(0, v));
+  function stepInfo(p, type){              // for the screen: the first overtone as it sounds (Shape and Stretch applied)
+    const raw = rawModes(Object.assign({}, p, { type, shape:shapeVal(p.shape, type) }));
+    return { r: Math.pow(raw[1][0], 1 + (stretchExp(p.stretch) - 1) * ANCHOR(1)) };
+  }
+  const NAT_CACHE = {};
+  const RAW_CACHE = new Map();
+  // p.hitJ: this note's scatter, added to Hit
+  function buildType(p, type){
+    const h0 = p.hit;
+    p = Object.assign({}, p, { type, shape:shapeVal(p.shape, type), hit:Math.min(1, Math.max(0, h0 + (p.hitJ || 0))) });
+    const rk = type + '|' + p.shape.toFixed(4) + '|' + p.hit.toFixed(4) + '|' + p.material.toFixed(4) + (p.shapeWide ? 'w' : '');
+    let raw0 = RAW_CACHE.get(rk);
+    if (!raw0){ raw0 = rawModes(p); if (RAW_CACHE.size > 512) RAW_CACHE.clear(); RAW_CACHE.set(rk, raw0); }
+    const raw = raw0.map(x => x.slice());
+    if (Math.abs(p.shape - 0.5) > 1e-6 && type !== 'membrane' && type !== 'plate' && type !== 'bowl' && type !== 'bell'){
+      // Shape moves the low overtones only partly (ANCHOR). Membrane and plate keep theirs: their mode lists
+      // are re-sorted by Shape, so a mode's neighbour in the natural body is not the same mode.
+      const key = type + Math.round(p.hit * 1000);
+      const nat = NAT_CACHE[key] || (NAT_CACHE[key] = rawModes(Object.assign({}, p, { shape:0.5 })));
+      // stronger Shape: above Stretch 50 the anchor lets go (all of it by 99), where the body is already bell-like
+      const rel = p.shapeWide ? Math.min(1, Math.max(0, (p.stretch - 0.5) * 2)) : 0;
+      for (let k = 1; k < raw.length; k++){ const w = ANCHOR(k) + (1 - ANCHOR(k)) * rel; raw[k] = [Math.exp((1 - w) * Math.log(nat[k][0]) + w * Math.log(raw[k][0]))].concat(raw[k].slice(1)); }
+    }
+    return finishType(p, raw);
+  }
+  function rawModes(p){
+    let raw = [];
+    const h = p.hit, sh = Math.min(1, Math.max(0, p.shape));
+    const type = p.type;
+    if (p.type === 'beam' || p.type === 'marimba'){
+      const x = p.wide ? 0.02 + 0.96 * h : 0.5 * h, b0 = BEAM_B[0];
+      const ff = n => (beamBeta(n) / b0) ** 2;
+      for (let n = 0; n < MAXM; n++){
+        const b = beamBeta(n); let r;
+        if (p.type === 'marimba'){
+          const p2 = sh < 0.5 ? mix(3, 3.99, sh * 2) : mix(3.99, 5, sh * 2 - 1);
+          const p3 = sh < 0.5 ? mix(6.5, 9.92, sh * 2) : mix(9.92, 13, sh * 2 - 1);
+          r = n === 0 ? 1 : n === 1 ? p2 : n === 2 ? p3 : ff(n) * p3 / ff(2);
+        } else {
+          const cf = (cfBeta(n) / CF_B[0]) ** 2, pp = (n + 1) ** 2;
+          r = sh < 0.5 ? mix(cf, ff(n), sh * 2) : mix(ff(n), pp, sh * 2 - 1);
+        }
+        raw.push([r, Math.abs(beamShape(b, x) * beamShape(b, 0.11))]);   // struck at x, heard at a fixed pickup
+      }
+    } else if (p.type === 'string'){
+      const x = p.wide ? 0.02 + 0.96 * h : 0.02 + 0.48 * h;           // along the string: end .. middle (wide: end .. end)
+      const B = !p.shapeWide ? 0.004 * (2 * sh - 1)                  // stiffness: <0 squeezes, >0 stretches the top
+        : sh < 0.5 ? -0.006 * (1 - 2 * sh) : 0.03 * Math.pow(2 * sh - 1, 1.5);   // wider: squeezed to stiff wire (stays in order to 12 modes)
+      for (let n = 1; n <= MAXM; n++)
+        raw.push([n * Math.exp(0.5 * B * (n * n - 1)), Math.abs(Math.sin(n * Math.PI * x) * Math.sin(n * Math.PI * 0.13))]);
+    } else if (p.type === 'pipe' || p.type === 'tube'){
+      // air columns: Material acts as Radius (wider = darker, highs lose more)
+      const o = p.type === 'tube' ? 1 : Math.pow(sh, 2.74);          // pipe: opening of the far end
+      const rad = p.radiusFlip ? -p.material : p.material;
+      const fc = 1.5 + 30 * Math.pow(1 - (rad + 1) / 2, 2);
+      const flat = p.type === 'tube' ? (p.shapeWide ? 0.15 : 0.05) * (2 * sh - 1) : 0;      // tube bore: narrow sharpens the highs, wide flattens
+      // Hit is a mouth shape, as a didgeridoo player's or a talk box's: two formants (vocal-tract resonances) at
+      // harmonic numbers F1, F2 lift the harmonics near them over a lowered floor. 00 neutral, then the vowels
+      // oo .. oh .. ah .. eh .. ee as Hit rises. Only the column's own harmonics: no extra modes.
+      const VOW = [[1.2, 2.6], [1.8, 3.4], [2.8, 4.6], [2.2, 7.0], [1.3, 9.5]];      // oo oh ah eh ee
+      const mix = p.wide ? 1 : Math.min(1, Math.max(0, (h - 0.04) / 0.12));           // neutral below ~4, in by ~16
+      const vp = Math.min(VOW.length - 1, Math.max(0, (h - 0.12) / 0.87 * (VOW.length - 1)));
+      const vi = Math.min(VOW.length - 2, Math.floor(vp)), vf = vp - vi;
+      const F1 = Math.exp((1 - vf) * Math.log(VOW[vi][0]) + vf * Math.log(VOW[vi + 1][0]));
+      const F2 = Math.exp((1 - vf) * Math.log(VOW[vi][1]) + vf * Math.log(VOW[vi + 1][1]));
+      for (let k = 0; k < MAXM; k++){
+        const n = k + 1, r = (k + 0.5 + 0.5 * o) / (0.5 + 0.5 * o) / Math.max(0.35, 1 + flat * (n - 1) / Math.sqrt(n));
+        const pk = (F) => Math.exp(-Math.pow(Math.log2(r / F) / 0.32, 2));
+        let mouth = Math.max(k === 0 ? 0.75 : 0, 0.18 + 1.9 * pk(F1) + 1.5 * pk(F2));   // the fundamental keeps the pitch
+        if (p.wide){                                   // wide: struck along the column, end to (near) the far end
+          const xs = (p.type === 'pipe' ? 0.85 : 0.96) * h + 0.02;
+          mouth = Math.abs(Math.cos(Math.PI * xs * (k + 0.5 + 0.5 * o))) * 0.97 + 0.03;
+        }
+        raw.push([r, (1 - mix + mix * mouth) / Math.sqrt(1 + (r / fc) ** 2), 1 / (1 + (r / fc) ** 2)]);
+      }
+    } else if (p.type === 'bell'){
+      // a church bell, its hum as the note: hum 1, prime 2, tierce 2.4, quint 3, nominal 4, then the upper partials.
+      // Shape: 00 a minor-third bell (tierce 2.38), 50 the usual, 99 a major-third bell (tierce 2.52) with a
+      // sharper quint. Hit: where the clapper lands, lip (00, bright: the nominal and above) to waist (99, the hum
+      // and prime). The hum rings longest, the upper partials die soonest. Shape also squeezes (heavy bell) or
+      // spreads (thin bell) the partials above the nominal. Shape moves it fully: no anchoring.
+      const tierce = sh < 0.5 ? mix(2.30, 2.40, sh * 2) : mix(2.40, 2.52, sh * 2 - 1), quint = mix(2.94, 3.10, sh);
+      const up = sh < 0.5 ? mix(0.9, 1, sh * 2) : mix(1, 1.15, sh * 2 - 1);      // the partials above the nominal: squeezed (heavy) .. spread (thin)
+      const R = [1, 2, tierce, quint, 4, 5.03, 5.34, 6.04, 8.3, 10.6, 12.9, 15.3];
+      const G = [0.55, 0.7, 0.9, 0.35, 1, 0.55, 0.45, 0.4, 0.3, 0.22, 0.16, 0.12];
+      const T = [2.2, 1.4, 1.1, 0.8, 1, 0.65, 0.55, 0.5, 0.4, 0.33, 0.28, 0.24];
+      for (let k = 0; k < MAXM; k++){
+        const r0 = k < R.length ? R[k] : R[R.length - 1] * Math.pow(1.17, k - R.length + 1), r = r0 > 4 ? 4 * Math.pow(r0 / 4, up) : r0;
+        const g = k < G.length ? G[k] : 0.1 * Math.pow(0.8, k - G.length + 1), t = k < T.length ? T[k] : 0.2;
+        const pos = Math.abs(Math.cos(Math.PI * (0.03 + 0.9 * h) * (0.35 + 0.42 * k)));    // nodal rings up the bell
+        raw.push([r, g * (0.3 + 0.7 * pos), t]);
+      }
+    } else if (p.type === 'bowl'){
+      // a singing bowl / wine glass: bending modes n = 2, 3, 4… (ratios 1, 2.83, 5.42, 8.77…), each a pair a hair
+      // apart, so the bowl shimmers as the pair beats. Shape: how far apart (00 none, still; 50 a slow shimmer;
+      // 99 a fast, rough warble). Hit: where round the rim it is struck, which sets how evenly each pair rings,
+      // and so which partials beat.
+      const base = n => n * (n * n - 1) / Math.sqrt(n * n + 1), b2 = base(2), d = 0.014 * sh * sh, ph = 0.6;
+      const th = h * Math.PI / 2;
+      for (let n = 2; raw.length < MAXM; n++){
+        const r = base(n) / b2, dn = d * (1 + 0.15 * (n - 2)), fall = 1 / Math.pow(n - 1, 0.9);
+        const a = Math.abs(Math.cos(n * th) * Math.cos(n * ph)), b = Math.abs(Math.sin(n * th) * Math.sin(n * ph));
+        raw.push([r * (1 - dn / 2), (0.15 + a) * fall]);
+        raw.push([r * (1 + dn / 2), (0.15 + b) * fall]);
+      }
+    } else {
+      // rectangular membrane (f ~ sqrt(m^2 + (n/a)^2)) or plate (f ~ m^2 + (n/a)^2); Shape sets the aspect a
+      const mem = p.type === 'membrane';
+      const a = 0.4 + 0.6 * sh, L = [];
+      const x = p.wide ? 0.05 + 0.9 * h : 0.07 + 0.43 * h, y = p.wide ? 0.88 - 0.8 * h : 0.09 + 0.36 * h;   // wide: corner to corner
+      for (let m = 1; m <= 14; m++) for (let n = 1; n <= 14; n++){
+        const q = m * m + (n * n) / (a * a);
+        L.push([mem ? Math.sqrt(q) : q, Math.abs(Math.sin(m * Math.PI * x) * Math.sin(n * Math.PI * y) * Math.sin(m * Math.PI * 0.21) * Math.sin(n * Math.PI * 0.33))]);
+      }
+      L.sort((u, v) => u[0] - v[0]);
+      const f0 = L[0][0];
+      raw = L.slice(0, MAXM).map(([f, g]) => [f / f0, g]);
+    }
+    return raw;
+  }
+  function finishType(p, raw){
+    const st = stretchExp(p.stretch);                   // Metal's STRETCH: ratio^(1/2) .. ratio .. ratio^2, anchored
+    const count = Math.max(1, Math.min(MAXM, p.modes));
+    const ratio = new Float64Array(MAXM), gain = new Float64Array(MAXM), tmul = new Float64Array(MAXM);
+    let e = 0;
+    for (let k = 0; k < MAXM; k++){
+      const r = Math.pow(raw[k][0], 1 + (st - 1) * ANCHOR(k));
+      const w = k < Math.floor(count) ? 1 : k === Math.floor(count) ? count - Math.floor(count) : 0;
+      ratio[k] = r;
+      let gk = raw[k][1];
+      const wa = p.wide ? (p.wideAmt == null ? 1 : p.wideAmt) : 0;
+      if (wa > 0){                                     // deeper nodes, and edge strikes bright, centre strikes dark
+        gk = Math.pow(gk, 1 + 0.6 * wa);
+        if (k === 0) gk = Math.max(gk, 0.3 * wa * Math.pow(raw[0][1] || 1, 1));   // deeper notches never silence the fundamental
+        const edge = Math.abs(2 * p.hit - 1);          // 1 at either end, 0 at the middle
+        gk *= Math.pow(r, wa * (0.55 * edge - 0.35 * (1 - edge)));
+      }
+      if (p.scan >= 0){                                // Scan: a focus up through the modes, from the fundamental to the top one
+        // stronger Shape: the spotlight stops at 24x the note, where a high Stretch has not pushed the overtones out of hearing
+        const top0 = Math.pow(raw[Math.max(1, Math.min(Math.ceil(count), raw.length) - 1)][0], st), top = p.shapeWide ? Math.min(top0, 24) : top0, R = Math.pow(top, 0.93 * p.scan);
+        const wd = Math.min(0.5, Math.max(0.09, 0.3 * Math.log2(Math.max(1.05, top))));   // crowded bodies get a narrower focus
+        const sdp = p.scanDepth == null ? 1 : p.scanDepth;
+        gk *= (1 - sdp) + sdp * (0.04 + Math.exp(-Math.pow(Math.log2(r / R) / wd, 2)) + (k === 0 ? 0.12 : 0));
+      }
+      gain[k] = gk * w;
+      if (raw[k].length > 2) tmul[k] = raw[k][2];                    // air columns: Radius set level and decay above
+      else if (p.material < 0){
+        // wood, nylon, skin: as a wider Radius does, the strike darkens and the highs die faster
+        const fc = 1 / (p.material * p.material), q = 1 + (r / fc) ** 2;
+        gain[k] /= Math.sqrt(q); tmul[k] = 1 / q;
+      } else {
+        // glass, metal: the strike brightens and the highs outlast the fundamental (decay ∝ f at +100)
+        gain[k] *= Math.pow(r, 0.9 * p.material); tmul[k] = Math.pow(r, p.material);
+      }
+      e += gain[k] * gain[k];
+    }
+    const norm = 1 / Math.sqrt(e + 1e-6);
+    for (let k = 0; k < MAXM; k++) gain[k] *= norm;
+    return { ratio, gain, tmul, used: Math.ceil(count) };
+  }
+  // Type as a knob, typePos 0..6 through TYPES. Two ways between neighbours:
+  //  blend (default): both bodies ring and their outputs crossfade at equal power, so a ringing note
+  //    and a new strike move smoothly from one body to the other. Each type keeps its own bank
+  //    (even types bank 0, odd types bank 1), so a body that is fading in or out keeps ringing.
+  //  glide: every mode slides from one body's frequency, level and ring time to the other's.
+  // Returns two banks of MAXM slots: ratio, input gain, output weight w, ring-time factor.
+  const NS = 2 * MAXM;
+  function buildModes(p){
+    const TYPES = orderOf(p);
+    const pos = Math.max(0, Math.min(TYPES.length - 1, p.typePos));
+    const i = Math.min(TYPES.length - 2, Math.floor(pos)), f = pos - i;
+    const ratio = new Float64Array(NS).fill(1), gain = new Float64Array(NS), w = new Float64Array(NS), tmul = new Float64Array(NS).fill(1);
+    const used = [0, 0], banks = [null, null];
+    const put = (bank, set, weight) => {
+      const o = bank * MAXM;
+      for (let k = 0; k < MAXM; k++){ ratio[o + k] = set.ratio[k]; tmul[o + k] = set.tmul[k]; gain[o + k] = set.gain[k]; w[o + k] = weight; }
+      used[bank] = set.used;
+    };
+    if (p.morph === 'glide'){
+      let set;
+      if (p.typeSmooth) p = Object.assign({}, p, { modes: Math.max(1, Math.floor(p.modes / 2)) });
+      if (f < 1e-4) set = buildType(p, TYPES[i]);
+      else if (f > 1 - 1e-4) set = buildType(p, TYPES[i + 1]);
+      else {
+        const A = buildType(p, TYPES[i]), B = buildType(p, TYPES[i + 1]);
+        set = { ratio:new Float64Array(MAXM), gain:new Float64Array(MAXM), tmul:new Float64Array(MAXM), used:Math.max(A.used, B.used) };
+        let e = 0;
+        for (let k = 0; k < MAXM; k++){
+          set.ratio[k] = Math.exp((1 - f) * Math.log(A.ratio[k]) + f * Math.log(B.ratio[k]));
+          set.tmul[k] = Math.exp((1 - f) * Math.log(A.tmul[k]) + f * Math.log(B.tmul[k]));
+          set.gain[k] = (1 - f) * A.gain[k] + f * B.gain[k]; e += set.gain[k] ** 2;
+        }
+        const norm = 1 / Math.sqrt(e + 1e-9); for (let k = 0; k < MAXM; k++) set.gain[k] *= norm;
+      }
+      put(0, set, 1); banks[0] = 'glide';
+    } else {
+      // the mode budget is shared: as one body fades out it gives its top modes to the one fading in,
+      // so a voice costs the same anywhere on the knob
+      // Smooth Type (p.typeSmooth): every body always gets half the budget, so moving between two types never
+      // takes modes away from either (no thinning mid-way); otherwise a body sitting alone gets the whole budget.
+      const wa = Math.cos(f * Math.PI / 2), wb = Math.sin(f * Math.PI / 2);
+      const M = Math.max(2, p.modes), half = Math.max(1, Math.floor(M / 2));
+      const nb = p.typeSmooth ? half : f > 1 - 1e-4 ? M : Math.max(1, M * f);
+      const na = p.typeSmooth ? half : f < 1e-4 ? M : Math.max(1, M - nb);
+      if (wa > 1e-3){ put(i % 2, buildType(Object.assign({}, p, { modes: na }), TYPES[i]), wa); banks[i % 2] = TYPES[i]; }
+      if (wb > 1e-3){ put((i + 1) % 2, buildType(Object.assign({}, p, { modes: nb }), TYPES[i + 1]), wb); banks[(i + 1) % 2] = TYPES[i + 1]; }
+    }
+    return { ratio, gain, w, tmul, used, banks };
+  }
+
+  const t60 = d => 12 * Math.pow(0.05 / 12, d);       // body ring: 12 s at Damping 00 .. 50 ms at 99          // fixed 4 s ring; Damping shortens it to 50 ms (wider, knockier modes)
+  const envT = { atk: a => 0.0005 * Math.pow(4000, a), dec: d => 0.02 * Math.pow(500, d), rel: r => 0.02 * Math.pow(500, r) };
+
+  // knobs that move mode frequencies glide to their target (≈40 ms) so a ringing note bends smoothly
+  // Material from 50 down to 00 also shortens a solid body's whole ring, 4 s down to about 0.25 s at Damping 0
+  // (the OP-XY's own envelope can't be driven by a machine, so the body itself rings shorter). Pipe, Tube: no change.
+  const GLIDE = ['typePos'];
+  // Stretch and Shape on a ringing note, two ways (p.xfade):
+  //  next strike (default): a note keeps the values it was struck with; up to 12 modes.
+  //  crossfade: when they move, the note crossfades (equal power, XF_TIME) to the new body, brought in as if it had
+  //    been struck with the note; LFOs and sweeps then work inside a note. Two bodies can sound, so 6 modes each.
+  // A voice has two slots (old body, new body), each a full mode set of two banks (two types while Type is
+  // between them): four banks of MAXM.
+  const NSV = 4 * MAXM, XF_TIME = 0.15, FIN = 8;   // FIN: chunks (~11 ms) a body brought into a ringing note fades in over
+  class Engine {
+    constructor(sr){
+      this.sr = sr; this.p = Object.assign({}, DEFAULTS);
+      this.cur = {}; for (const k of GLIDE) this.cur[k] = this.p[k];
+      this.set = buildModes(this.p);
+      this.age = 0; this.seed = 1234567; this.peak = 0; this.sid = 0;
+      this.glideC = 1 - Math.exp(-64 / (0.04 * sr));
+      this.xb = new Float64Array(64); this.vb = new Float64Array(64);
+      this.v = [];
+      const F = () => new Float64Array(NSV);
+      for (let i = 0; i < NV; i++) this.v.push({ on:false, note:60, vel:0,
+        zr:F(), zi:F(), pr:F(), pi:F(), tr:F(), ti:F(), b:F(), og:F(), tog:F(), ftg:F(), ogu:F(), g:F(), f:F(), n:0, fin:[0, 0, 0, 0],
+        env:0, stage:0, gate:false, age:0, pN:0, pI:0, pA:0, nA:0, nD:0, nLp:0, nC:0,
+        fade:0, pending:null, damped:false, bt:[null, null, null, null], t:0, inject:0, snap:0, tc:0.001, amp:0,
+        sl:[{ K:0.5, S:0.5, T:0.5, id:0, set:null }, { K:0.5, S:0.5, T:0.5, id:0, set:null }], act:0, xing:false, xf:0 });
+    }
+    // Shape envelope (p.shapeEnv): knob 00..50 is Shape's whole range, held; 51..99 sweeps each note from the top
+    // of the range (as at 50) back down to the bottom (as at 00), over ~2 s just above 50 shrinking to ~15 ms at 99.
+    // sweepEnd 'natural': it settles on the body's natural shape (0.5) instead of the bottom of the range.
+    // sweepCurve: 'exp' fast then slow, 'lin' straight, 'slow' slow then fast; all three take the same time.
+    shapeAt(K, t){
+      if (!this.p.shapeEnv) return K;
+      const u = Math.min(99, K * 100);
+      if (u <= 50) return u / 50;
+      const tau = 2 * Math.pow(0.0075, (u - 50) / 49), x = Math.min(1, t / (4.6 * tau));
+      const e = this.p.sweepCurve === 'lin' ? 1 - x : this.p.sweepCurve === 'slow' ? 1 - Math.pow(x, 2.5) : Math.exp(-t / tau);
+      const end = this.p.sweepEnd === 'natural' ? 0.5 : 0;
+      return end + (1 - end) * e;
+    }
+    // Scan envelope (p.scanEnv, Knob 4's Scan design): 00..50 the focus held, fundamental .. top overtones;
+    // 51..99 each note starts on the top overtones and the focus sweeps down to the fundamental, timed and
+    // curved as Shape's sweep.
+    scanAt(Q, t){
+      if (!this.p.scanEnv || Q == null) return this.p.scan;
+      const u = Math.min(99, Q * 100);
+      if (u <= 50) return u / 50;
+      const tau = 2 * Math.pow(0.0075, (u - 50) / 49), x = Math.min(1, t / (4.6 * tau));
+      const c = this.p.scanCurve || this.p.sweepCurve, end = this.p.scanEnd === 'low' ? 0.25 : 0;
+      return end + (1 - end) * (c === 'lin' ? 1 - x : c === 'slow' ? 1 - Math.pow(x, 2.5) : Math.exp(-t / tau));
+    }
+    envTau(K){ const u = Math.min(99, K * 100); return u > 50 ? 2 * Math.pow(0.0075, (u - 50) / 49) : Infinity; }
+    modesEff(){ return this.p.xfade ? Math.min(this.p.modes, 6) : this.p.modes; }
+    rebuild(){
+      this.set = buildModes(Object.assign({}, this.p, this.cur));
+      const memo = new Map();
+      for (const v of this.v) if (v.on){
+        for (const sd of v.sl) if (sd.set) sd.set = this.setFor(sd, memo);
+        this.tune(v);
+      }
+    }
+    // a slot's mode set: the knobs as they are now, but its own Stretch and Shape
+    setFor(sd, memo){
+      const sc = this.p.scanEnv && sd.Sc != null ? sd.Sc : this.p.scan, key = sd.S + '|' + sd.T + '|' + sc + '|' + (sd.H || 0);
+      if (memo && memo.has(key)) return memo.get(key);
+      const set = buildModes(Object.assign({}, this.p, this.cur, { shape:sd.S, stretch:sd.T, scan:sc, hitJ:sd.H || 0, modes:this.modesEff() }));
+      if (memo) memo.set(key, set);
+      return set;
+    }
+    setParams(p){
+      this.p = Object.assign({}, this.p, p);
+      // a type change with no note sounding moves at once
+      const quiet = !this.v.some(v => v.on);
+      // (a ringing note always glides, however far: jumping would cut bodies off mid-ring, a click)
+      for (const k of GLIDE) if (quiet) this.cur[k] = this.p[k];
+      this.rebuild();
+    }
+    glide(n){
+      let moved = false;
+      for (const k of GLIDE){
+        const d = this.p[k] - this.cur[k];
+        if (d === 0) continue;
+        const old = this.cur[k];
+        let nv = Math.abs(d) < 1e-4 ? this.p[k] : old + d * this.glideC;
+        // Type: stop on each body for one chunk on the way past it. The body leaving fades to silence there (over
+        // the chunk) before its bank is handed to the next body; jumping past would cut it off mid-ring: a click.
+        if (k === 'typePos' && Math.floor(nv) !== Math.floor(old) && !Number.isInteger(old)){ nv = d > 0 ? Math.floor(nv) : Math.floor(old); this.hold = true; }
+        this.cur[k] = nv; moved = true;
+      }
+      // while gliding, rebuild every 4th chunk (5.8 ms); the poles ramp per sample in between. Always on arrival
+      // and on a body passed.
+      const arrived = GLIDE.every(k => this.cur[k] === this.p[k]);
+      if (moved && (arrived || this.hold || (this.gk = (this.gk || 0) + 1) % 4 === 0)){ this.hold = false; this.rebuild(); }
+      // crossfade mode: start a crossfade where Stretch or Shape moved; advance the ones running
+      for (const v of this.v){
+        if (!v.on || v.fade) continue;
+        if (v.xing){
+          v.xf += n / ((v.xfT || XF_TIME) * this.sr);
+          if (v.xf >= 1){ v.sl[v.act].set = null; v.act = 1 - v.act; v.xing = false; v.xf = 0; }
+          this.tune(v);
+        } else if (this.p.xfade){
+          const a = v.sl[v.act];
+          if (Math.abs(this.p.shape - a.K) > 0.004 || Math.abs(this.p.stretch - a.T) > 0.004 || (this.p.scanEnv && Math.abs(this.p.scanK - a.Q) > 0.004)){
+            const o = v.sl[1 - v.act];
+            o.K = this.p.shape; o.S = this.shapeAt(o.K, v.t / this.sr); o.T = this.p.stretch; o.Q = this.p.scanK; o.Sc = this.scanAt(o.Q, v.t / this.sr); o.H = a.H; o.id = ++this.sid; o.set = this.setFor(o);
+            v.xing = true; v.xf = 0.002; v.xfT = XF_TIME; this.tune(v);
+            // bring the new body in at the energy the old one has now, so the crossfade holds the level
+            const en = slot => { let e = 0; for (let k = slot * NS; k < (slot + 1) * NS; k++) e += (v.zr[k] ** 2 + v.zi[k] ** 2) * v.ogu[k] ** 2; return e; };
+            const eo = en(v.act), ei = en(1 - v.act);
+            if (ei > 1e-20){ const g = Math.sqrt(eo / ei); for (let k = (1 - v.act) * NS; k < (2 - v.act) * NS; k++){ v.zr[k] *= g; v.zi[k] *= g; } }
+          }
+        }
+        // the Shape envelope. Crossfade mode: whenever the shape has moved on by 0.03, crossfade to a body at the
+        // new shape (no overtone slides in pitch), the crossfade quicker for faster sweeps (20 .. 150 ms).
+        const envOn = this.p.shapeEnv || this.p.scanEnv;
+        if (envOn && this.p.xfade){
+          const a = v.sl[v.act];
+          const tau = Math.min(this.p.shapeEnv ? this.envTau(a.K) : Infinity, this.p.scanEnv ? this.envTau(a.Q) : Infinity);
+          if (!v.xing && tau < Infinity){
+            const t = v.t / this.sr, S = this.shapeAt(a.K, t), Sc = this.scanAt(a.Q, t);
+            if (Math.abs(S - a.S) > 0.03 || (this.p.scanEnv && Math.abs(Sc - a.Sc) > 0.03)){
+              const o = v.sl[1 - v.act];
+              o.K = a.K; o.S = S; o.T = a.T; o.Q = a.Q; o.Sc = Sc; o.H = a.H; o.id = ++this.sid; o.set = this.setFor(o);
+              v.xing = true; v.xf = 0.002; v.xfT = Math.min(XF_TIME, Math.max(0.02, tau * 0.25)); this.tune(v);
+              const en = slot => { let e = 0; for (let k = slot * NS; k < (slot + 1) * NS; k++) e += (v.zr[k] ** 2 + v.zi[k] ** 2) * v.ogu[k] ** 2; return e; };
+              const eo = en(v.act), ei = en(1 - v.act);
+              if (ei > 1e-20){ const g = Math.sqrt(eo / ei); for (let k = (1 - v.act) * NS; k < (2 - v.act) * NS; k++){ v.zr[k] *= g; v.zi[k] *= g; } }
+            }
+          }
+        }
+        // next-strike mode has no room for a second body: the shape glides, every 4th chunk, poles ramping between
+        else if (envOn && ((this.ek = (this.ek || 0) + 1) % 4 === 0)){
+          let moved = false;
+          for (const sd of v.sl) if (sd.set){
+            const S = this.shapeAt(sd.K, v.t / this.sr), Sc = this.scanAt(sd.Q, v.t / this.sr);
+            if (Math.abs(S - sd.S) > 0.002 || (this.p.scanEnv && Math.abs(Sc - sd.Sc) > 0.002)){ sd.S = S; sd.Sc = Sc; sd.set = this.setFor(sd); moved = true; }
+          }
+          if (moved) this.tune(v);
+        }
+      }
+    }
+    // each mode is a decaying phasor z <- p z + b x, heard as Im(z): its level does not jump when its
+    // frequency moves (a direct-form two-pole's does). Modes above the ceiling keep ringing, unheard (og = 0).
+    tune(v){
+      const p = this.p, sr = this.sr;
+      const f0 = 440 * Math.pow(2, (v.note - 69) / 12);
+      const ceil = p.ceiling ? 11025 : 0.47 * sr;
+      let T = t60(p.damping);
+      if (v.damped) T = Math.min(T, envT.rel(p.rel) * 0.4);
+      for (let slot = 0; slot < 2; slot++){
+        const sd = v.sl[slot], s = sd.set, base = slot * NS;
+        const w = !s ? 0 : !v.xing ? (slot === v.act ? 1 : 0)
+          : slot === v.act ? Math.cos(v.xf * Math.PI / 2) : Math.sin(v.xf * Math.PI / 2);
+        if (!s || w === 0){                             // an idle slot: silent and at rest
+          for (let k = base; k < base + NS; k++){ v.b[k] = 0; v.tog[k] = 0; v.og[k] = 0; v.g[k] = 0; v.zr[k] = 0; v.zi[k] = 0; }
+          v.bt[slot * 2] = v.bt[slot * 2 + 1] = null;
+          continue;
+        }
+        for (let bank = 0; bank < 2; bank++){
+          const gb = slot * 2 + bank, o = gb * MAXM, id = s.banks[bank] ? s.banks[bank] + '#' + sd.id : null;
+          if (v.bt[gb] !== id){                         // this bank now holds another body
+            // emptied (the body left at a Type boundary): leave it ringing as its gains fade out over the chunk
+            v.bt[gb] = id;
+            if (id){
+              for (let k = o; k < o + MAXM; k++){ v.zr[k] = 0; v.zi[k] = 0; }
+              v.snap |= 1 << gb;
+              if (v.t > 0 && v.pI >= v.pN){ v.inject |= 1 << gb; v.fin[gb] = FIN; }   // a ringing note: bring it in as if struck with the rest
+              else v.fin[gb] = 0;
+            } else { v.fin[gb] = 0; for (let k = o; k < o + MAXM; k++) v.ftg[k] = 0; }
+          }
+          for (let k = o + s.used[bank]; k < o + MAXM; k++){ v.b[k] = 0; v.tog[k] = 0; v.g[k] = 0; }
+        }
+        for (let k = 0; k < NS; k++){
+          if (k % MAXM >= s.used[(k / MAXM) | 0]) continue;
+          const q = base + k, gb = (q / MAXM) | 0;
+          const f = Math.min(f0 * s.ratio[k], 0.49 * sr);
+          v.f[q] = f;
+          const og = w * s.w[k] * (f >= ceil ? 0 : Math.min(1, (ceil - f) / (0.1 * ceil)));
+          const Tb = T;
+          const th = 2 * Math.PI * f / sr, r = Math.exp(-6.9078 / (Math.min(40, Math.max(0.005, Tb * s.tmul[k])) * sr));
+          v.tr[q] = r * Math.cos(th); v.ti[q] = r * Math.sin(th);      // targets: chunk() ramps to them per sample
+          v.ogu[q] = w > 0 ? og / w : 0;                               // the slot's own output gain, before the crossfade
+          v.ftg[q] = og;
+          const ogf = v.fin[gb] > 0 ? og * (1 - v.fin[gb] / FIN) : og;   // fading in, not switched on: no click
+          v.b[q] = s.w[k] > 1e-3 ? s.gain[k] : 0; v.tog[q] = ogf; v.g[q] = s.gain[k] * og;
+          if (v.snap & (1 << gb)){ v.pr[q] = v.tr[q]; v.pi[q] = v.ti[q]; }   // a new body starts on its own poles
+          if (v.inject & (1 << gb)){
+            // the mallet's strike, filtered by its contact time, then decayed for the time since the note began
+            const u = 2 * f * v.tc, m = Math.abs(u - 1) < 1e-6 ? Math.PI / 4 : Math.cos(Math.PI * f * v.tc) / (1 - u * u);
+            const T60 = Math.min(40, Math.max(0.005, Tb * s.tmul[k]));
+            v.zr[q] = v.b[q] * v.amp * m * Math.exp(-6.9078 * v.t / (T60 * sr)); v.zi[q] = 0; v.og[q] = 0;
+          }
+        }
+      }
+      v.inject = 0; v.snap = 0;
+      v.n = NSV;
+    }
+    start(v, note, vel){
+      const p = this.p, sr = this.sr;
+      v.on = true; v.note = note; v.vel = vel; v.gate = true; v.damped = false; v.age = ++this.age;
+      v.zr.fill(0); v.zi.fill(0); v.n = 0; v.bt = [null, null, null, null]; v.fin = [0, 0, 0, 0]; v.t = 0; v.inject = 0;
+      v.act = 0; v.xing = false; v.xf = 0;
+      v.sl[0].K = p.shape; v.sl[0].S = this.shapeAt(p.shape, 0); v.sl[0].T = p.stretch; v.sl[0].Q = p.scanK; v.sl[0].Sc = this.scanAt(p.scanK, 0);
+      v.sl[0].H = p.hitScatter ? (Math.random() * 2 - 1) * p.hitScatter : 0;   // scatter: a mallet never lands twice in the same place
+      v.sl[0].id = ++this.sid; v.sl[0].set = this.setFor(v.sl[0]);
+      v.sl[1].set = null;
+      v.env = 0; v.stage = 1; v.fade = 0; v.pending = null;
+      this.tune(v);
+      v.pr.set(v.tr); v.pi.set(v.ti); v.og.set(v.tog);        // a new note starts on its targets
+      // velocity → stiffness (p.velStiff, in knob units): at velocity 80 the Stiffness knob as set; softer down to
+      // knob − amount at 0, harder up to knob + amount at 99
+      const sOff = p.velStiff ? p.velStiff * (vel < 0.8 ? (vel - 0.8) / 0.8 : (vel - 0.8) / 0.2) : 0;
+      const sEff = Math.min(1, Math.max(0, p.stiff + sOff));
+      // wider range (p.stiffWide): 12 ms (soft felt, a thump) .. 0.06 ms, instead of 3 ms .. 0.06 ms
+      const tc = (p.stiffWide ? 0.012 * Math.pow(0.005, sEff) : 0.003 * Math.pow(0.02, sEff)) * (1.25 - 0.5 * vel);   // 3 ms (felt) .. 0.06 ms (steel)
+      // level per note: what the ceiling and the mallet's own roll-off leave, made up
+      let e = 0, em = 0;
+      for (let k = 0; k < v.n; k++){
+        const u = 2 * v.f[k] * tc, m = Math.abs(u - 1) < 1e-6 ? Math.PI / 4 : Math.cos(Math.PI * v.f[k] * tc) / (1 - u * u);
+        e += v.g[k] ** 2; em += (v.g[k] * m) ** 2;
+      }
+      const boost = Math.min(1000, 1 / Math.sqrt(e + 1e-9)) * Math.min(p.scan >= 0 ? 14 : 4, Math.sqrt((e + 1e-9) / (em + 1e-12)));   // Scan's top focus sits where the mallet barely reaches
+      v.pN = Math.max(1, Math.round(tc * sr)); v.pI = 0; v.pA = boost * vel * Math.PI / (2 * v.pN);
+      v.tc = tc; v.amp = boost * vel;
+      // Knob 4 play modes. bounce: 00..50 a dropped mallet (1..8 strikes, each 28% sooner and 40% softer);
+      // 51..99 a roll while the key is held, 6..28 strikes a second, a little uneven. bow: see the bow below.
+      v.rA = v.pA; v.rN = 0; v.rT = 0; v.rI = 0; v.rRoll = false; v.bowA = 0; v.bowE = 0; v.bowG = 0; v.bowLp = 0; v.bowPh = 0;
+      const u = p.k4;
+      if (p.play === 'bounce' && u > 0.02){
+        if (u <= 0.5){ v.rN = Math.round(1 + (u / 0.5) * 7) - 1; v.rI = 0.13 * sr; v.rT = v.rI; v.rG = 0.6; }
+        else { v.rRoll = true; v.rI = sr / (6 * Math.pow(28 / 6, (u - 0.5) / 0.49)); v.rT = v.rI; v.rG = 0.38; }
+      }
+      if (p.play === 'bow' && u > 0.02){
+        const b = Math.min(1, u / 0.5), pr = Math.max(0, (u - 0.5) / 0.49);        // bow amount, then pressure
+        v.pA *= 1 - 0.85 * b;                                                        // the strike gives way to the bow
+        v.bowA = Math.sqrt(b) * boost * vel * 0.016 * (1 - 0.7 * pr);       // pressure's brighter friction carries more energy
+        v.bowUp = 1 / (0.09 * sr); v.bowE = 0;
+        v.bowC = 1 - Math.exp(-2 * Math.PI * (700 * Math.pow(16, pr)) / sr);       // pressure brightens the friction
+        v.bowGrit = 0.9 * pr * pr;                                                   // and at the top it grinds
+        v.bowInc = (440 * Math.pow(2, (v.note - 69) / 12)) / sr;
+      }
+      v.nA = boost * p.noise * vel * 0.25; v.nD = Math.exp(-1 / (sr * (0.003 + tc * 3)));
+      v.nC = 1 - Math.exp(-2 * Math.PI * (400 * Math.pow(45, p.color)) / sr); v.nLp = 0;
+    }
+    noteOn(note, vel){
+      let v = this.v.find(x => !x.on);
+      if (!v){ v = this.v.reduce((a, b) => (a.pending ? b : b.pending ? a : (a.age < b.age ? a : b))); }
+      if (v.on){ v.fade = FADE; v.pending = { note, vel, off:false }; }
+      else this.start(v, note, vel);
+    }
+    noteOff(note){
+      for (const v of this.v){
+        if (v.pending && v.pending.note === note) v.pending.off = true;
+        else if (v.on && v.gate && v.note === note && !v.fade){
+          v.gate = false; v.stage = 4;
+          if (this.p.damp){ v.damped = true; this.tune(v); }
+        }
+      }
+    }
+    // auto arp: Cmaj7 up and down over three octaves (C3..C6), 16ths, half-step gate
+    setArp(a){
+      if (!this.arp){
+        const up = []; for (let o = 0; o < 3; o++) for (const n of [0, 4, 7, 11]) up.push(48 + 12 * o + n);
+        up.push(84);
+        this.arp = { on:false, bpm:120, seq: up.concat(up.slice(1, -1).reverse()), i:0, t:0, g:0, cur:-1 };
+      }
+      const A = this.arp, was = A.on;
+      Object.assign(A, a);
+      if (A.on && !was){ A.i = 0; A.t = 0; }
+      if (!A.on && was && A.cur >= 0){ this.noteOff(A.cur); A.cur = -1; }
+    }
+    arpStep(n){
+      const A = this.arp; if (!A || !A.on) return;
+      const step = this.sr * 60 / A.bpm / 4;
+      A.g -= n; if (A.g <= 0 && A.cur >= 0){ this.noteOff(A.cur); A.cur = -1; }
+      A.t -= n;
+      if (A.t <= 0){
+        const note = A.seq[A.i++ % A.seq.length];
+        this.noteOn(note, this.p.vel); A.cur = note; A.g = step / 2; A.t += step;
+        this.lastArp = note;
+      }
+    }
+    rand(){ this.seed = (this.seed * 1664525 + 1013904223) >>> 0; return this.seed / 2147483648 - 1; }
+    // Output: plain gain, then a limiter one 64-sample chunk behind (as Metal's), linear below -1 dBFS.
+    // Each chunk ramps from the last gain to the lowest of: what holds it under the threshold, what holds the
+    // next chunk under it, and the last gain recovering by about 1 dB per 100 ms. Below the threshold it does nothing.
+    process(out, len){
+      let pk = 0, active = 0;
+      if (!this.dl){ this.dl = new Float64Array(64); this.nx = new Float64Array(64); this.lg = 1; }
+      const thr = 0.891, rec = Math.pow(10, 1 / 20 * 64 / (0.1 * this.sr));
+      for (let o = 0; o < len; o += 64){
+        const n = Math.min(64, len - o);
+        this.glide(n);
+        this.arpStep(n);
+        active = this.chunk(out, o, n);
+        const vol = 0.5 * this.p.vol;
+        let pn = 0, pd = 0;
+        for (let i = 0; i < n; i++){ const x = out[o + i] * vol; this.nx[i] = x; const a = Math.abs(x); if (a > pn) pn = a; }
+        for (let i = 0; i < n; i++){ const a = Math.abs(this.dl[i]); if (a > pd) pd = a; }
+        const g1 = Math.min(1, thr / Math.max(pd, 1e-9), thr / Math.max(pn, 1e-9), this.lg * rec), g0 = this.lg;
+        for (let i = 0; i < n; i++){
+          const y = this.dl[i] * (g0 + (g1 - g0) * (i + 1) / n);
+          out[o + i] = y; const a = Math.abs(y); if (a > pk) pk = a;
+          this.dl[i] = this.nx[i];
+        }
+        this.lg = g1; this.gr = g1;
+      }
+      this.peak = Math.max(pk, this.peak * 0.9);
+      this.active = active;
+    }
+    chunk(out, o, len){
+      const p = this.p, sr = this.sr, xb = this.xb, vb = this.vb;
+      out.fill(0, o, o + len);
+      const atkInc = 1 / (envT.atk(p.atk) * sr);
+      const decC = Math.exp(-6.9078 / (envT.dec(p.dec) * sr));
+      const relC = Math.exp(-6.9078 / (envT.rel(p.rel) * sr));
+      let active = 0;
+      for (const v of this.v){
+        if (!v.on) continue;
+        active++; v.t += len;
+        for (let gb = 0; gb < 4; gb++) if (v.fin[gb] > 0){          // advance a fade-in
+          v.fin[gb]--; const a = 1 - v.fin[gb] / FIN;
+          for (let q = gb * MAXM; q < (gb + 1) * MAXM; q++) v.tog[q] = v.ftg[q] * a;
+        }
+        let any = false;
+        for (let i = 0; i < len; i++){
+          let x = 0;
+          if (v.pI < v.pN){ x = v.pA * Math.sin(Math.PI * (v.pI + 0.5) / v.pN); v.pI++; }
+          if (v.rI && (v.rN > 0 || (v.rRoll && v.gate))){         // the next bounce or roll stroke
+            if (--v.rT <= 0){
+              if (v.rRoll){ v.pA = v.rA * v.rG * (0.85 + 0.3 * Math.random()); v.rT = v.rI * (0.9 + 0.2 * Math.random()); }
+              else { v.rA *= v.rG; v.pA = v.rA; v.rI *= 0.72; v.rT = v.rI; v.rN--; }
+              v.pI = 0;
+            }
+          }
+          if (v.bowA){                                            // the bow: friction noise, swelling in, held while the key is
+            if (v.gate){ v.bowE += v.bowUp; if (v.bowE > 1) v.bowE = 1; } else { v.bowE *= 0.9995; if (v.bowE < 1e-4) v.bowA = 0; }
+            v.bowLp += v.bowC * (this.rand() - v.bowLp);
+            let f = v.bowLp;
+            if (v.bowGrit){ v.bowPh += v.bowInc * (0.97 + 0.06 * Math.random()); if (v.bowPh >= 1){ v.bowPh -= 1; v.bowG = this.rand(); }
+              f += v.bowGrit * v.bowG * (v.bowPh < 0.15 ? 1 : 0); }            // stick-slip grabs at the note's rate
+            x += v.bowA * v.bowE * f;
+          }
+          if (v.nA > 1e-6){ v.nLp += v.nC * (this.rand() - v.nLp); x += v.nLp * v.nA; v.nA *= v.nD; }
+          xb[i] = x; vb[i] = 0; if (x !== 0) any = true;
+        }
+        for (let k = 0; k < v.n; k++){
+          let pr = v.pr[k], pi = v.pi[k], og = v.og[k];
+          const b = any ? v.b[k] : 0, dr = (v.tr[k] - pr) / len, di = (v.ti[k] - pi) / len, dg = (v.tog[k] - og) / len;
+          v.pr[k] = v.tr[k]; v.pi[k] = v.ti[k]; v.og[k] = v.tog[k];
+          let zr = v.zr[k], zi = v.zi[k];
+          if (b === 0 && zr * zr + zi * zi < 1e-14) continue;
+          for (let i = 0; i < len; i++){
+            pr += dr; pi += di; og += dg;
+            const nr = pr * zr - pi * zi + b * xb[i];
+            zi = pr * zi + pi * zr; zr = nr;
+            vb[i] += og * zi;
+          }
+          v.zr[k] = zr; v.zi[k] = zi;
+        }
+        for (let i = 0; i < len; i++){
+          if (v.stage === 1){ v.env += atkInc; if (v.env >= 1){ v.env = 1; v.stage = 2; } }
+          else if (v.stage === 2){ v.env = p.sus + (v.env - p.sus) * decC; }
+          else if (v.stage === 4){ v.env *= relC; }
+          let g = v.env * (p.trim || 1);
+          if (v.fade > 0){ g *= v.fade / FADE; v.fade--; if (v.fade === 0){ const pd = v.pending; this.start(v, pd.note, pd.vel); if (pd.off) this.noteOff(pd.note); } }
+          out[o + i] += vb[i] * g;
+        }
+        if (!v.fade && ((v.stage === 4 && v.env < 1e-4) || (v.stage === 2 && p.sus < 1e-4 && v.env < 1e-4))) v.on = false;
+      }
+      return active;
+    }
+  }
+  return { Engine, buildModes, DEFAULTS, MAXM, NS, NV, t60, TYPES, ORDERS, orderOf, stepInfo, shapeVal, stretchExp };
+}
+
+/* ---------- App ---------- */
+const lib = DSP();
+const P = Object.assign({}, lib.DEFAULTS);
+let ctx = null, node = null, engine = null, mode = null;
+
+const PRESETS = {
+  'Glass bar':  { type:'beam', hit:0.135, damping:0.360, dec:0.74, sus:0, rel:0.74, material:0.35, stiff:0.8, stretch:0.5, noise:0.05, color:0.7, modes:12 },
+  'Marimba':    { type:'marimba', hit:0.266, damping:0.400, dec:0.60, sus:0, rel:0.60, material:-0.8, stiff:0.35, stretch:0.5, noise:0.02, color:0.4, modes:8 },
+  'Kalimba':    { shape:0.05, type:'beam', hit:0.000, damping:0.200, dec:0.63, sus:0, rel:0.63, material:-0.4, stiff:0.55, stretch:0.4375, noise:0.03, color:0.6, modes:6 },
+  'Floor tom':  { type:'membrane', hit:0.213, damping:0.480, dec:0.52, sus:0, rel:0.52, material:-0.6, stiff:0.4, stretch:0.5, noise:0.3, color:0.4, modes:12 },
+  'Timpani-ish':{ type:'membrane', hit:0.142, damping:0.280, dec:0.68, sus:0, rel:0.68, material:-0.4, stiff:0.25, stretch:0.4625, noise:0.08, color:0.3, modes:12 },
+  'Gong plate': { type:'plate', hit:0.142, damping:0.200, dec:0.84, sus:0, rel:0.84, material:0.5, stiff:0.7, stretch:0.5, noise:0.1, color:0.8, modes:12, shape:0.75 },
+  'Dulcimer':   { type:'string', hit:0.100, damping:0.200, dec:0.80, sus:0, rel:0.80, material:-0.1, stiff:0.8, stretch:0.5, noise:0.05, color:0.7, modes:12 },
+  'Bottle':     { type:'pipe', hit:0.000, damping:0.360, dec:0.52, sus:0, rel:0.52, material:0.1, stiff:0.85, stretch:0.5, noise:0.45, color:0.5, modes:12, shape:0.43 },
+  'Tube tock':  { type:'tube', hit:0.000, damping:0.520, dec:0.40, sus:0, rel:0.40, material:-0.3, stiff:0.9, stretch:0.5, noise:0.2, color:0.7, modes:12 },
+  'Talking tube':{ type:'tube', hit:0.000, damping:0.25, material:-0.3, stiff:0.7, stretch:0.5, noise:0.05, color:0.6, modes:12 },
+  'Tin can':    { type:'plate', hit:0.309, damping:0.320, dec:0.48, sus:0, rel:0.48, material:0.2, stiff:0.9, stretch:0.575, noise:0.2, color:0.9, modes:12, shape:0.46 },
+};
+
+const PAGES = [
+  { name:'Sound', knobs:[
+    { id:'typePos', label:'Type', min:0, max:6, hint:typeHint },   // max: the last body (6 or 8), see knobToSlider
+    { id:'stretch', label:'Stretch', hint:v => 'upper overtones ^' + Math.pow(2, 2 * v - 1).toFixed(2) + (v < 0.48 ? ' · squeezed' : v > 0.52 ? ' · spread' : ' · natural') },
+    { id:'shape', label:'Shape', hint:shapeHint },
+    { id:'k4', label:() => K4NAME[P.k4mode], hint:k4Hint },
+    { id:'hit', label:'Hit', hint:v => (AIR() ? 'along the column · ' : '') + (v < 0.06 ? 'at the near end · bright' : v > 0.94 ? 'at the far end · bright' : Math.abs(v - 0.5) < 0.05 ? 'at the middle · dark' : Math.round(v * 100) + '% along') },
+    { id:'vel', label:'Velocity' } ]},
+  { name:'Amp', knobs:[
+    { id:'atk', label:'Attack', hint:v => fmtT(0.0005 * Math.pow(4000, v)) },
+    { id:'dec', label:'Decay', hint:v => fmtT(0.02 * Math.pow(500, v)) },
+    { id:'sus', label:'Sustain' },
+    { id:'rel', label:'Release', hint:v => fmtT(0.02 * Math.pow(500, v)) } ]},
+  { name:'Links', links:true },
+];
+const TT = () => lib.orderOf(P);            // the Type knob's bodies, in the order chosen
+const NB = () => TT().length;
+const AIR = () => P.type === 'pipe' || P.type === 'tube';
+const NAMES = { pipe:'Pipe', tube:'Tube', string:'String', marimba:'Marimba', beam:'Beam', plate:'Plate', membrane:'Membrane', bell:'Bell', bowl:'Bowl' };
+function typeHint(v){
+  const T = TT(), i = Math.min(T.length - 2, Math.floor(v)), f = v - i;
+  if (f < 0.03) return NAMES[T[i]];
+  if (f > 0.97) return NAMES[T[i + 1]];
+  return NAMES[T[i]] + ' → ' + NAMES[T[i + 1]] + ' ' + Math.round(f * 100) + '%';
+}
+function fracName(x){        // the overtone as a ratio to the note: whole numbers or small fractions, else 2 decimals
+  for (let q = 1; q <= 5; q++){ const pn = Math.round(x * q); if (pn > 0 && Math.abs(pn / q - x) < 0.004 * x) return q === 1 ? pn + ':1' : pn + ':' + q; }
+  return x.toFixed(2);
+}
+function shapeStart(p){ if (!p.shapeEnv) return p.shape; const u = Math.min(99, p.shape * 100); return u <= 50 ? u / 50 : 1; }
+function shapeHint(v0){
+  if (P.shapeEnv){
+    const u = Math.min(99, Math.floor(v0 * 100 + 1e-6));
+    if (u > 50){ const tau = 2 * Math.pow(0.0075, (u - 50) / 49); return 'sweeps 50 → ' + (P.sweepEnd === 'natural' ? '25 (natural)' : '00') + ' · ' + fmtT(tau * 4.6); }
+    v0 = u / 50;
+  }
+  return shapeHintStatic(v0);
+}
+function shapeHintStatic(v0){
+  const v = lib.shapeVal(v0, P.type);
+  const t = P.type, lo = v < 0.45, hi = v > 0.55;
+  if (t === 'marimba') return lo ? 'shallow cut · xylophone-like' : hi ? 'deep cut' : 'marimba tuning';
+  if (t === 'beam') return v < 0.15 ? 'tine (clamped one end)' : lo ? 'tine ↔ bar' : v > 0.85 ? 'hinged both ends' : hi ? 'bar ↔ hinged' : 'free bar';
+  if (t === 'pipe') return 'opening ' + Math.round(Math.pow(v, 2.74) * 100) + '%' + (v < 0.1 ? ' · odd harmonics' : v > 0.95 ? ' · all harmonics' : '');
+  if (t === 'tube') return lo ? 'narrow bore · highs sharpen' : hi ? 'wide bore · highs flatten' : 'cylinder';
+  if (t === 'string') return lo ? 'overtones squeezed' : hi ? 'stiff wire · piano-like' : 'ideal string';
+  if (t === 'bell') return lo ? 'minor-third · heavy' : hi ? 'major-third · thin' : 'church bell';
+  if (t === 'bowl') return v < 0.08 ? 'still' : v < 0.6 ? 'slow shimmer' : v < 0.85 ? 'shimmer' : 'fast warble';
+  return 'aspect ' + (0.4 + 0.6 * v).toFixed(2) + (v > 0.95 ? ' · square' : '');
+}
+function nearestType(){ return TT()[Math.round(E.typePos)]; }
+const COLORS = ['var(--c1)', 'var(--c2)', 'var(--c3)', 'var(--c4)'];
+
+/* ----- links: one knob drives another ----- */
+const LINKABLE = [['typePos','Type'],['k4','Knob 4'],['hit','Hit'],['stretch','Stretch'],
+  ['shape','Shape'],['vel','Velocity']];
+const LNAME = Object.fromEntries(LINKABLE);
+// A link sets the follower outright: "lo" is its value with the leader at 00, "hi" with the leader at 99, in the
+// knobs' own 00..99 units (stored /100), straight in between. The follower's own knob is ignored while linked;
+// if two links drive one follower, the lower one in the list wins.
+const LINKS = [0, 1, 2, 3].map(() => ({ leader:'', follower:'', lo:0, hi:0.99 }));
+function defOf(id){ for (const k of PAGES[0].knobs) if (k.id === id) return k; return {}; }
+let E = Object.assign({}, P);
+/* ----- Knob 4 (k4mode) -----
+   scan      a focus sweeps up through the body's own overtones while the strike moves from the centre to the edge:
+             00 the fundamental alone (deep, pure) .. the middle overtones (nasal) .. 99 only the top ones (glassy).
+   hitwide   Hit across the whole body, end to end past the pickup, with deeper notches, edge strikes bright and
+             centre strikes dark. On air columns: the strike point along the column. */
+const K4NAME = { off:'Knob 4', bipolar:'Strike', split:'Strike', scan:'Scan', scanlink:'Scan' };
+const K4SETS = { off:[], bipolar:['hit'], split:['hit'], scan:[], scanlink:['hit'] };
+function k4Apply(out){
+  out.play = 'strike'; out.radiusFlip = false; out.trim = 1; out.scan = -1; out.wide = true; out.wideAmt = null; out.scanDepth = null; out.scanEnv = false; out.scanK = null;
+  const u = Math.min(1, Math.max(0, out.k4)), H0 = 0.15;          // H0: a plain strike near the end, as the default Hit
+  if (out.k4mode === 'bipolar'){
+    // 50 a plain strike. Left: Hit+, the strike walking across to the far end, notches deepening.
+    // Right: Scan, the focus fading in and climbing the overtones, the strike going centre then edge.
+    out.wide = true;
+    if (u <= 0.5){ const d = (0.5 - u) / 0.5; out.hit = H0 + (1 - H0) * Math.pow(d, 1.2); out.wideAmt = Math.pow(d, 0.7); }
+    else {
+      const e = (u - 0.5) / 0.5;
+      out.scan = e; out.scanDepth = Math.pow(Math.min(1, e / 0.3), 1.5); out.wideAmt = Math.min(1, e / 0.3);
+      out.hit = e < 0.2 ? H0 + (0.5 - H0) * (e / 0.2) : 0.5 - 0.48 * (e - 0.2) / 0.8;
+      if (P.scanPure){ out.hit = P.hit; out.wideAmt = null; }         // unlinked: Scan alone, the Hit knob places the strike
+    }
+    return out;
+  }
+  if (out.k4mode === 'split'){
+    // 00-50 Hit+, the far end to the near end; 51-99 Scan picks up from there, its focus in over 51-60.
+    out.wide = true;
+    if (u <= 0.5){ out.hit = 1 - (1 - H0) * (u / 0.5); out.wideAmt = 1; }
+    else {
+      const e = (u - 0.5) / 0.5;
+      out.scan = e; out.scanDepth = Math.pow(Math.min(1, e / 0.3), 1.5); out.wideAmt = 1;
+      out.hit = e < 0.2 ? H0 + (0.5 - H0) * (e / 0.2) : 0.5 - 0.48 * (e - 0.2) / 0.8;
+      if (P.scanPure){ const g = Math.min(1, e / 0.3); out.hit = H0 + (P.hit - H0) * g; }   // unlinked: the strike goes back to the Hit knob
+    }
+    return out;
+  }
+  if (out.k4mode === 'scan' || out.k4mode === 'scanlink'){
+    // Scan alone: the Hit knob keeps the strike. With the envelope the engine sweeps; out.scan is where notes start.
+    out.scan = u; out.scanK = u; out.scanEnv = !!P.scanEnv;
+    if (P.scanEnv) out.scan = u <= 0.5 ? u / 0.5 : 1;
+    if (out.k4mode === 'scanlink') out.hit = 0.5 - 0.48 * u;     // the old link: the strike walks from the centre to the edge with the knob
+  }
+  return out;
+}
+function k4Hint(v){
+  let m = P.k4mode;
+  if (m === 'off') return 'off · pick a design below';
+  if (m === 'bipolar'){
+    if (Math.abs(v - 0.5) < 0.01) return 'plain strike';
+    if (v < 0.5){ const d = (0.5 - v) / 0.5; return 'Hit · ' + (d < 0.4 ? 'toward the middle' : d < 0.8 ? 'past the middle' : 'at the far end'); }
+    v = (v - 0.5) / 0.5;
+    return 'Scan · ' + (v < 0.12 ? 'fundamental · pure' : v < 0.4 ? 'warm' : v < 0.7 ? 'nasal' : v < 0.9 ? 'glassy' : 'floating');
+  }
+  if (m === 'split'){
+    if (v <= 0.5) return 'Hit · ' + (v < 0.1 ? 'far end' : v > 0.4 ? 'near end' : Math.abs(v - 0.25) < 0.07 ? 'middle' : 'crossing');
+    v = (v - 0.5) / 0.5;
+    return 'Scan · ' + (v < 0.12 ? 'focus coming in' : v < 0.4 ? 'warm' : v < 0.7 ? 'nasal' : v < 0.9 ? 'glassy' : 'floating');
+  }
+  if (m === 'scanlink') m = 'scan';
+  if (m === 'scan' && P.scanEnv){
+    const u = Math.min(99, Math.floor(v * 100 + 1e-6));
+    if (u > 50){ const tau = 2 * Math.pow(0.0075, (u - 50) / 49); return 'sweeps top overtones → ' + (P.scanEnd === 'low' ? 'low overtones' : 'fundamental') + ' · ' + fmtT(tau * 4.6); }
+    v = u / 50;
+  }
+  if (m === 'scan') return v < 0.12 ? 'fundamental · pure' : v < 0.4 ? 'low overtones · warm' : v < 0.7 ? 'middle overtones · nasal' : v < 0.9 ? 'upper overtones · glassy' : 'top overtones · floating';
+  return v < 0.1 ? 'at one end' : v > 0.9 ? 'at the other end' : Math.abs(v - 0.5) < 0.06 ? 'at the middle' : Math.round(v * 100) + '% along';
+}
+const k4Owns = id => (K4SETS[P.k4mode] || []).includes(id) || (id === 'hit' && !!HIT_MAPS[P.hitSrc]);
+// fixed in the engine: no knob, the values Reset used to give these
+const FIXED = { material:0, stiff:0.6, noise:0.08, color:0.6, damping:0, modes:12, velStiff:0, stiffWide:false };
+// Hit following Type. 'between': 70 on each body, the far end (99) halfway between two.
+// 'tuned': a value on each body and one halfway to the next, chosen by measuring (over a spread of Stretch, Shape
+// and Scan settings) for the most change in sound along the Type knob while every position keeps a solid
+// fundamental and stays clear of the centre. Bodies: Membrane, String, Tube, Plate, Marimba, Bar, Pipe.
+// Hit following Type. Each map: a Hit on each body and one halfway to the next, per body list.
+//  tuned:    the most change along the knob, every position solid (seven bodies; nine: the same idea extended)
+//  sections: every body and every halfway point as unlike all the others as it can be (measured: the distance from
+//            each to its nearest look-alike anywhere on the knob, over a spread of Stretch, Shape and Scan), so the
+//            knob falls into sections that each sound like their own object. ~40% more distinct than tuned.
+// seven: Membrane, String, Tube, Plate, Pipe, Bar, Marimba. nine: Membrane, Bell, String, Tube, Plate, Pipe, Bowl, Bar, Marimba.
+const HIT_MAPS = {
+  tuned: {
+    similar:{ body:[0.15, 0.40, 0.30, 0.40, 0.40, 0.40, 0.40], mid:[0.40, 0.15, 0.15, 0.15, 0.05, 0.05] },
+    all:    { body:[0.05, 0.05, 0.40, 0.30, 0.40, 0.30, 0.30, 0.40, 0.40], mid:[0.40, 0.15, 0.15, 0.15, 0.05, 0.05, 0.05, 0.05] } },
+  sections: {
+    similar:{ body:[0.35, 0.40, 0.15, 0.40, 0.03, 0.10, 0.25], mid:[0.40, 0.05, 0.15, 0.10, 0.20, 0.20] },
+    all:    { body:[0.40, 0.30, 0.40, 0.15, 0.35, 0.03, 0.15, 0.10, 0.15], mid:[0.30, 0.20, 0.05, 0.15, 0.03, 0.35, 0.20, 0.20] } } };
+function hitForType(pos, mode){
+  const MP = HIT_MAPS[mode] || HIT_MAPS.tuned, HT = MP[P.typeOrder] || MP.similar, n = HT.body.length;
+  const i = Math.min(n - 2, Math.max(0, Math.floor(pos))), f = Math.min(1, Math.max(0, pos - i)), sn = Math.sin(Math.PI * f);
+  const b0 = HT.body[i], b1 = HT.body[i + 1], m = HT.mid[i];
+  return Math.min(1, Math.max(0, b0 + (b1 - b0) * f + (m - (b0 + b1) / 2) * sn));
+}
+function effective(){
+  const out = Object.assign({}, P, FIXED);
+  for (const L of LINKS){
+    if (!L.leader || !L.follower || L.leader === L.follower) continue;
+    const ls = Math.min(1, knobToSlider(defOf(L.leader), P[L.leader]) / 0.99);
+    out[L.follower] = sliderToKnob(defOf(L.follower), L.lo + (L.hi - L.lo) * ls);
+  }
+  // Hit following Type (hitSrc 'between'): on each body 70; halfway between two, the far end (99), so the blends
+  // are struck differently from either body and sound like objects of their own
+  if (HIT_MAPS[P.hitSrc]) out.hit = hitForType(out.typePos, P.hitSrc);
+  const r = k4Apply(out);
+  if ((K4SETS[P.k4mode] || []).includes('hit')) r.hitSrc = 'knob';     // a Strike design on Knob 4 places the strike itself
+  return r;
+}
+const followed = id => LINKS.some(L => L.leader && L.follower === id && L.leader !== id);
+const leading = id => LINKS.filter(L => L.follower && L.leader === id).map(L => LNAME[L.follower]);
+let page = 0, lastNote = 60;
+
+function fmtT(s){ return s < 1 ? Math.round(s * 1000) + ' ms' : s.toFixed(s < 10 ? 2 : 1) + ' s'; }
+
+function send(){
+  E = effective();
+  const t = nearestType();
+  if (t !== P.type){ P.type = t; syncTypes(); relabel(); }
+  E.type = P.type;
+  if (mode === 'worklet') node.port.postMessage({ type:'params', p:E });
+  else if (engine) engine.setParams(E);
+  refreshCards(); drawModes(); updateCpu(); autosave();
+}
+function refreshCards(){ for (const d of document.getElementById('enc').children) if (d._show) d._show(); document.querySelectorAll('.link').forEach(r => r._sh && r._sh()); }
+function noteOn(n){ lastNote = n; drawModes();
+  if (mode === 'worklet') node.port.postMessage({ type:'on', note:n, vel:E.vel });
+  else if (engine) engine.noteOn(n, E.vel); }
+function noteOff(n){
+  if (mode === 'worklet') node.port.postMessage({ type:'off', note:n });
+  else if (engine) engine.noteOff(n); }
+
+/* ----- audio start: AudioWorklet, falling back to ScriptProcessor ----- */
+async function startAudio(){
+  if (ctx){ if (ctx.state !== 'running') await ctx.resume().catch(() => {}); return; }
+  ctx = new (window.AudioContext || window.webkitAudioContext)();
+  try {
+    if (!ctx.audioWorklet) throw 0;
+    const src = `const lib=(${DSP.toString()})();
+class StrikeProc extends AudioWorkletProcessor{
+  constructor(){ super(); this.e=new lib.Engine(sampleRate); this.t=0;
+    this.port.onmessage=(m)=>{const d=m.data;
+      if(d.type==='params')this.e.setParams(d.p);
+      else if(d.type==='on')this.e.noteOn(d.note,d.vel);
+      else if(d.type==='off')this.e.noteOff(d.note);
+      else if(d.type==='arp')this.e.setArp(d.a);}; }
+  process(_,outs){ const o=outs[0]; const L=o[0];
+    try { this.e.process(L,L.length); } catch(err){ L.fill(0); if(!this.err){ this.err=1; this.port.postMessage({error:String(err&&err.message||err)}); } }
+    for(let c=1;c<o.length;c++)o[c].set(L);
+    if((this.t+=L.length)>=2048){this.t=0;this.port.postMessage({peak:this.e.peak,active:this.e.active,arp:this.e.lastArp});}
+    return true; } }
+registerProcessor('strike',StrikeProc);`;
+    const url = URL.createObjectURL(new Blob([src], { type:'application/javascript' }));
+    await ctx.audioWorklet.addModule(url);
+    node = new AudioWorkletNode(ctx, 'strike', { outputChannelCount:[2] });
+    node.port.onmessage = m => { if (m.data.error){ console.error('engine:', m.data.error); return; } meter(m.data.peak, m.data.active); arpShow(m.data.arp); };
+    mode = 'worklet';
+  } catch (err) {
+    engine = new lib.Engine(ctx.sampleRate);
+    node = ctx.createScriptProcessor(512, 0, 2);
+    let t = 0;
+    node.onaudioprocess = ev => {
+      const L = ev.outputBuffer.getChannelData(0), R = ev.outputBuffer.getChannelData(1);
+      try { engine.process(L, L.length); } catch (err){ L.fill(0); console.error('engine:', err); } R.set(L);
+      if ((t += L.length) >= 2048){ t = 0; meter(engine.peak, engine.active); arpShow(engine.lastArp); }
+    };
+    mode = 'script';
+  }
+  node.connect(ctx.destination);
+  send(); sendArp();
+  ctx.resume().catch(() => {});      // may wait for the first touch
+}
+function meter(pk, act){
+  document.getElementById('meter').style.width = Math.min(100, pk * 100) + '%';
+  document.getElementById('meter').style.background = pk > 0.88 ? 'var(--c4)' : 'var(--c2)';
+  document.getElementById('voices').textContent = 'voices ' + (act || 0) + '/8';
+}
+function updateCpu(){
+  // design estimate for the port, per voice block: ~3,500 fixed (mallet, output stage, limiter) plus ~900 a mode
+  // (phasor at half rate, its coefficients redone every block). The same every block: no set-up spikes.
+  const m = E.xfade ? 2 * Math.min(6, Math.ceil(E.modes)) : Math.ceil(E.modes), ins = 3500 + 900 * m;
+  document.getElementById('cpu').textContent = `est. ${(ins / 1000).toFixed(1)}k of 15k instr / voice block (` + (E.xfade ? `${m / 2} modes × 2 bodies)` : `${m} modes)`);
+}
+
+/* ----- controls ----- */
+function syncTypes(){}
+function relabel(){   // refresh the other knobs' labels and hints for the type nearest the Type knob
+  for (const d of document.getElementById('enc').children){
+    const k0 = d._k0; if (!k0 || k0.id === 'typePos') continue;
+    // never redraw the page here: that would end the drag on the Type knob
+    if (typeof k0.id === 'function' && k0.id() !== d._id){ d._rebind(); continue; }
+    if (typeof k0.label === 'function') d.querySelector('.lbl').textContent = k0.label();
+    d._show();
+  }
+}
+
+const presetEl = document.getElementById('preset');
+presetEl.innerHTML = '<option value="">Presets…</option>' + Object.keys(PRESETS).map(k => `<option>${k}</option>`).join('');
+presetEl.addEventListener('change', () => {
+  const pr = PRESETS[presetEl.value]; if (!pr) return;
+  Object.assign(P, { shape:lib.DEFAULTS.shape, atk:0 }, pr); P.typePos = TT().indexOf(P.type); syncTypes(); renderPage(); send();
+});
+
+const tabsEl = document.getElementById('tabs');
+PAGES.forEach((pg, i) => { const b = document.createElement('button'); b.textContent = pg.name; b.onclick = () => { page = i; renderPage(); }; tabsEl.appendChild(b); });
+
+// Type: Membrane 00, String 24, Tube 43, Plate 57, Pipe 79, Bar 87, Marimba 99 (Smooth Type: 00 25 40 50 78 86 99)
+// spaced by how much the sound changes between them (min 8 units); Smooth Type changes that, so it has its own
+const TYPE_AT_N = [0, 0.24, 0.43, 0.57, 0.79, 0.87, 0.99], TYPE_AT_S = [0, 0.25, 0.40, 0.50, 0.78, 0.86, 0.99];
+// discordance order: Membrane 00, Pipe 15, Bar 23, Plate 41, Marimba 57, String 83, Tube 99 (Smooth Type: 00 21 29 49 64 87 99)
+const TYPE_AT_DN = [0, 0.15, 0.23, 0.41, 0.57, 0.83, 0.99], TYPE_AT_DS = [0, 0.21, 0.29, 0.49, 0.64, 0.87, 0.99];
+// nine bodies: Membrane 00, Bell 17, String 28, Tube 44, Plate 55, Pipe 71, Bowl 79, Bar 87, Marimba 99 (Smooth: 00 22 30 43 51 71 79 87 99)
+// (Pipe, Bowl and Bar measure close, Bowl's difference being its shimmer: held 8 apart)
+const TYPE_AT_9 = [0, 0.17, 0.28, 0.44, 0.55, 0.71, 0.79, 0.87, 0.99], TYPE_AT_9S = [0, 0.22, 0.30, 0.43, 0.51, 0.71, 0.79, 0.87, 0.99];
+const typeAt = () => P.typeOrder === 'all' ? (P.typeSmooth ? TYPE_AT_9S : TYPE_AT_9) : (P.typeSmooth ? TYPE_AT_S : TYPE_AT_N);
+function knobToSlider(k, v){
+  if (k.id === 'typePos'){ const A = typeAt(), i = Math.min(A.length - 2, Math.floor(v)), f = v - i; return A[i] + (A[i + 1] - A[i]) * f; }
+  if (k.bi) return (v + 1) / 2; if (k.max) return (v - k.min) / (k.max - k.min); return v; }
+function sliderToKnob(k, s){
+  if (k.id === 'typePos'){ const A = typeAt(), L = A.length - 1; let i = 0; while (i < L - 1 && s > A[i + 1]) i++; return Math.min(L, i + (s - A[i]) / (A[i + 1] - A[i])); }
+  if (k.bi) return s * 2 - 1; if (k.max){ const v = k.min + s * (k.max - k.min); return k.int ? Math.round(v) : v; } return s; }
+// Velocity → Stiffness, as the engine does it: the knob at velocity 80, down to knob − amount at 0, up to + amount at 99
+function stiffAt(vel){
+  const a = P.velStiff || 0, off = a * (vel < 0.8 ? (vel - 0.8) / 0.8 : (vel - 0.8) / 0.2);
+  return Math.min(1, Math.max(0, E.stiff + off));
+}
+const contactMs = (s, vel) => (P.stiffWide ? 0.012 * Math.pow(0.005, s) : 0.003 * Math.pow(0.02, s)) * (1.25 - 0.5 * vel) * 1000;
+function readout(k, v){ return String(Math.min(99, Math.floor(knobToSlider(k, v) * 100 + 1e-6))).padStart(2, '0'); }
+
+function renderPage(){
+  [...tabsEl.children].forEach((b, i) => b.classList.toggle('on', i === page));
+  const enc = document.getElementById('enc'); enc.innerHTML = '';
+  if (PAGES[page].links){ renderLinks(enc); return; }
+  PAGES[page].knobs.forEach((k0, i0) => {
+    const i = i0 % 4;
+    const k = Object.assign({}, k0, { id: typeof k0.id === 'function' ? k0.id() : k0.id });
+    const d = document.createElement('div'); d.className = 'knob';
+    d.innerHTML = `<div class="top"><span class="name"><span class="dot" style="background:${COLORS[i]}"></span><span class="lbl">${typeof k.label === 'function' ? k.label() : k.label}</span></span><span class="val"></span></div>
+      <input type="range" min="0" max="1" step="0.01" style="--k:${COLORS[i]}"><div class="hint"></div>`;
+    const inp = d.querySelector('input'), val = d.querySelector('.val'), hint = d.querySelector('.hint');
+    const show = () => {
+      val.textContent = readout(k, P[k.id]);
+      const lead = leading(k.id);
+      if (k.id === 'hit' && HIT_MAPS[P.hitSrc] && !(K4SETS[P.k4mode] || []).includes('hit')){
+        val.textContent = readout(k, E.hit); hint.textContent = '↳ follows Type (' + P.hitSrc + ')';
+      }
+      else if (k4Owns(k.id)) hint.textContent = '↳ set by ' + K4NAME[P.k4mode] + ': ' + readout(k, E[k.id]);
+      else if (followed(k.id)) hint.textContent = '↳ linked: ' + readout(k, E[k.id]) + (k.hint ? ' · ' + k.hint(E[k.id]) : '');
+      else hint.textContent = k.hint ? k.hint(P[k.id]) : '';
+      if (lead.length) hint.textContent = '→ ' + lead.join(', ') + (hint.textContent ? ' · ' + hint.textContent : '');
+      if (k.id === 'stiff'){
+        let vr = d.querySelector('.vrange');
+        if (!P.velStiff){ if (vr) vr.remove(); return; }
+        if (!vr){ vr = document.createElement('div'); vr.className = 'vrange'; vr.innerHTML = '<div class="band"></div><div class="now"></div>'; inp.after(vr); }
+        const lo = stiffAt(0), hi = stiffAt(1), now = stiffAt(E.vel), two = x => String(Math.min(99, Math.floor(x * 100 + 1e-6))).padStart(2, '0');
+        vr.querySelector('.band').style.left = (lo * 100) + '%'; vr.querySelector('.band').style.width = ((hi - lo) * 100) + '%';
+        vr.querySelector('.now').style.left = (now * 100) + '%';
+        hint.textContent = 'vel ' + two(E.vel) + ' → ' + two(now) + ' · ' + contactMs(now, E.vel).toFixed(2) + ' ms · soft ' + two(lo) + ' (' + contactMs(lo, 0).toFixed(1) + ' ms) → hard ' + two(hi) + ' (' + contactMs(hi, 1).toFixed(2) + ' ms)';
+      }
+    };
+    inp.value = knobToSlider(k, P[k.id]); show();
+    inp.addEventListener('input', () => {
+      P[k.id] = sliderToKnob(k, +inp.value);
+      send(); });
+    d._show = () => { show(); d.classList.toggle('owned', k4Owns(k.id)); }; d._k0 = k0; d._id = k.id; d.classList.toggle('owned', k4Owns(k.id));
+    d._rebind = () => {          // a knob whose parameter depends on the type (Ratio / Opening): point it at the new one
+      k.id = k0.id(); d._id = k.id;
+      if (typeof k0.label === 'function') d.querySelector('.lbl').textContent = k0.label();
+      inp.value = knobToSlider(k, P[k.id]); show();
+    };
+    enc.appendChild(d);
+  });
+}
+function renderLinks(enc){
+  const opts = sel => '<option value="">—</option>' + LINKABLE.map(([id, n]) => `<option value="${id}"${id === sel ? ' selected' : ''}>${n}</option>`).join('');
+  const two = x => String(Math.min(99, Math.floor(x * 100 + 1e-6))).padStart(2, '0');
+  const box = document.createElement('div'); box.className = 'links';
+  box.innerHTML = `<p class="lhelp">Pick a knob to lead and one to follow. Set where the follower sits when the leader is at 00 and at 99;
+    it moves in a straight line between. Set the first higher than the second to make it move the other way. While linked, the
+    follower's own knob is ignored.</p>`;
+  LINKS.forEach((L, n) => {
+    const row = document.createElement('div'); row.className = 'link';
+    row.innerHTML = `<div class="lrow"><span class="ln" style="background:${COLORS[n]}"></span>
+        <select class="lead">${opts(L.leader)}</select><span class="arrow">→</span><select class="fol">${opts(L.follower)}</select></div>
+      <div class="dep"><label class="l0"></label><input type="range" class="lo" min="0" max="0.99" step="0.01" value="${L.lo}" style="--k:${COLORS[n]}"><span class="v0"></span></div>
+      <div class="dep"><label class="l1"></label><input type="range" class="hi" min="0" max="0.99" step="0.01" value="${L.hi}" style="--k:${COLORS[n]}"><span class="v1"></span></div>
+      <div class="now"></div>`;
+    const q = c => row.querySelector(c);
+    const sh = () => {
+      const on = L.leader && L.follower && L.leader !== L.follower;
+      const ln = L.leader ? LNAME[L.leader] : 'leader', fn = L.follower ? LNAME[L.follower] : 'follower';
+      q('.l0').textContent = ln + ' 00'; q('.l1').textContent = ln + ' 99';
+      q('.v0').textContent = two(L.lo); q('.v1').textContent = two(L.hi);
+      row.classList.toggle('off', !on);
+      q('.now').textContent = on ? `now: ${ln} ${two(knobToSlider(defOf(L.leader), P[L.leader]))} → ${fn} ${two(knobToSlider(defOf(L.follower), E[L.follower]))}`
+        : L.leader === L.follower && L.leader ? 'a knob can’t follow itself' : '';
+    };
+    const pick = () => {             // a new pair starts at the follower's full range
+      if (L.leader && L.follower){ L.lo = 0; L.hi = 0.99; q('.lo').value = 0; q('.hi').value = 0.99; }
+      sh(); send();
+    };
+    q('.lead').onchange = e => { L.leader = e.target.value; pick(); };
+    q('.fol').onchange = e => { L.follower = e.target.value; pick(); };
+    q('.lo').oninput = e => { L.lo = +e.target.value; sh(); send(); };
+    q('.hi').oninput = e => { L.hi = +e.target.value; sh(); send(); };
+    row._sh = sh; sh(); box.appendChild(row);
+  });
+  enc.appendChild(box);
+}
+document.getElementById('ceiling').addEventListener('change', e => { P.ceiling = e.target.checked; send(); });
+document.getElementById('damp').addEventListener('change', e => { P.damp = e.target.checked; send(); });
+// Reset: the Sound and Amp knobs to their defaults and every link cleared; options, the arp and saved sounds stay.
+// Two taps (the first arms it for 3 s), so a stray tap can't wipe a sound.
+let resetArm = null;
+document.getElementById('reset').onclick = e => {
+  const b = e.currentTarget;
+  if (!resetArm){ b.classList.add('arm'); b.textContent = 'Tap again'; resetArm = setTimeout(() => { resetArm = null; b.classList.remove('arm'); b.textContent = 'Reset'; }, 3000); return; }
+  clearTimeout(resetArm); resetArm = null; b.classList.remove('arm'); b.textContent = 'Reset';
+  const ids = PAGES[0].knobs.map(k => typeof k.id === 'function' ? null : k.id).filter(Boolean).concat(['shape', 'atk', 'dec', 'sus', 'rel', 'type']);
+  for (const id of ids) P[id] = lib.DEFAULTS[id];
+  P.typePos = TT().indexOf(lib.DEFAULTS.type);                  // the default body, wherever it sits in this list
+  LINKS.forEach(L => Object.assign(L, { leader:'', follower:'', lo:0, hi:0.99 }));
+  document.getElementById('preset').value = '';
+  renderPage(); send(); stat('reset the knobs and links');
+};
+document.getElementById('k4mode').addEventListener('change', e => { P.k4mode = e.target.value; renderPage(); send(); });
+document.getElementById('hitsrc').addEventListener('change', e => { P.hitSrc = e.target.value; send(); refreshCards(); });
+document.getElementById('hitsc').addEventListener('change', e => { P.hitScatter = +e.target.value; send(); refreshCards(); });
+document.getElementById('stwide').addEventListener('change', e => { P.stiffWide = e.target.checked; renderPage(); send(); });
+document.getElementById('velst').addEventListener('change', e => { P.velStiff = +e.target.value; send(); refreshCards(); });
+document.getElementById('sccur').addEventListener('change', e => { P.scanCurve = e.target.value; send(); });
+document.getElementById('shwide').addEventListener('change', e => { P.shapeWide = e.target.checked; send(); });
+document.getElementById('scend').addEventListener('change', e => { P.scanEnd = e.target.checked ? 'low' : 'zero'; send(); });
+document.getElementById('scenv').addEventListener('change', e => { P.scanEnv = e.target.checked; send(); });
+document.getElementById('spure').addEventListener('change', e => { P.scanPure = e.target.checked; send(); });
+document.getElementById('shenv').addEventListener('change', e => { P.shapeEnv = e.target.checked; send(); });
+document.getElementById('swnat').addEventListener('change', e => { P.sweepEnd = e.target.checked ? 'natural' : 'zero'; send(); });
+document.getElementById('swcur').addEventListener('change', e => { P.sweepCurve = e.target.value; send(); });
+document.getElementById('tset').addEventListener('change', e => {
+  let body = TT()[Math.round(P.typePos)];                       // stay on the body you were on
+  P.typeOrder = e.target.value;
+  if (!TT().includes(body)) body = { bell:'string', bowl:'beam' }[body] || 'beam';   // or its nearest of the seven
+  P.typePos = TT().indexOf(body); renderPage(); send();
+});
+document.getElementById('tsmooth').addEventListener('change', e => { P.typeSmooth = e.target.checked; renderPage(); send(); });
+document.getElementById('xfade').addEventListener('change', e => { P.xfade = e.target.value === '1'; send(); refreshCards(); });
+document.getElementById('glide').addEventListener('change', e => { P.morph = e.target.checked ? 'glide' : 'blend'; send(); });
+const volEl = document.getElementById('vol'); volEl.value = P.vol; volEl.addEventListener('input', () => { P.vol = +volEl.value; send(); });
+
+/* ----- mode chart ----- */
+const cv = document.getElementById('modes');
+function drawModes(){ try { drawModesInner(); } catch (err){ console.error('chart:', err); } }
+function drawModesInner(){
+  const dpr = window.devicePixelRatio || 1, W = cv.clientWidth, H = cv.clientHeight;
+  cv.width = W * dpr; cv.height = H * dpr;
+  const g = cv.getContext('2d'); g.setTransform(dpr, 0, 0, dpr, 0, 0); g.clearRect(0, 0, W, H);
+  const s = lib.buildModes(Object.assign({}, E, { modes: E.xfade ? Math.min(E.modes, 6) : E.modes, shape: shapeStart(E) })), f0 = 440 * Math.pow(2, (lastNote - 69) / 12);
+  const lo = Math.log(20), hi = Math.log(20000), X = f => (Math.log(f) - lo) / (hi - lo) * (W - 16) + 8;
+  g.strokeStyle = '#2d2d32'; g.lineWidth = 1; g.font = '10px ui-monospace,monospace'; g.fillStyle = '#6c6c73';
+  for (const f of [50, 100, 200, 500, 1000, 2000, 5000, 10000]){
+    const x = X(f); g.beginPath(); g.moveTo(x, 0); g.lineTo(x, H - 14); g.stroke();
+    g.fillText(f >= 1000 ? f / 1000 + 'k' : f, x + 2, H - 3);
+  }
+  const ceil = P.ceiling ? 11025 : 22050;
+  g.fillStyle = 'rgba(255,122,61,.10)'; g.fillRect(X(ceil), 0, W - X(ceil), H - 14);
+  const live = k => k % lib.MAXM < s.used[(k / lib.MAXM) | 0] && s.w[k] > 1e-3;
+  let mx = 0; for (let k = 0; k < lib.NS; k++) if (live(k)) mx = Math.max(mx, s.gain[k] * s.w[k]);
+  const T = lib.t60(E.damping);
+  for (let k = 0; k < lib.NS; k++){
+    if (!live(k)) continue;
+    const f = f0 * s.ratio[k]; if (f < 20 || f > 20000 || s.gain[k] <= 0) continue;
+    const h = Math.max(2, (s.gain[k] * s.w[k] / (mx || 1)) * (H - 26));
+    const ring = Math.min(1, Math.log(1 + Math.min(40, T * s.tmul[k]) * 4) / Math.log(1 + 12 * 4));
+    const out = f >= ceil;
+    g.fillStyle = out ? 'rgba(140,140,150,.35)' : `rgba(74,140,255,${0.25 + 0.75 * ring})`;
+    g.fillRect(X(f) - 1.5, H - 14 - h, 3, h);
+  }
+  const names = ['C','C#','D','D#','E','F','F#','G','G#','A','A#','B'];
+  document.getElementById('chartinfo').textContent = `${names[lastNote % 12]}${Math.floor(lastNote / 12) - 1} · ${Math.round(f0)} Hz`;
+}
+window.addEventListener('resize', () => { drawModes(); buildKb(); });
+
+/* ----- keyboard ----- */
+let octave = 4;
+const kb = document.getElementById('kb'), held = new Map();
+const WHITE = [0, 2, 4, 5, 7, 9, 11], BLACK_AFTER = { 0:1, 2:3, 5:6, 7:8, 9:10 };
+function buildKb(){
+  kb.innerHTML = '';
+  const nW = Math.max(8, Math.min(22, Math.floor(kb.clientWidth / 34)));
+  const w = kb.clientWidth / nW, base = 12 * (octave + 1);
+  for (let i = 0; i < nW; i++){
+    const oct = Math.floor(i / 7), pc = WHITE[i % 7], note = base + 12 * oct + pc;
+    const el = document.createElement('div'); el.className = 'wk'; el.dataset.n = note;
+    el.style.left = (i * w) + 'px'; el.style.width = (w + 1) + 'px';
+    if (pc === 0) el.innerHTML = `<em>C${octave + oct}</em>`;
+    kb.appendChild(el);
+    if (BLACK_AFTER[pc] !== undefined && i < nW - 1){
+      const b = document.createElement('div'); b.className = 'bk'; b.dataset.n = note + 1;
+      b.style.left = (i * w + w * 0.68) + 'px'; b.style.width = (w * 0.64) + 'px'; kb.appendChild(b);
+    }
+  }
+  document.getElementById('octlbl').textContent = innerWidth < 600 ? `octave ${octave}` : `octave ${octave} · keys A–K, Z/X octave`;
+}
+function keyEl(n){ return kb.querySelector(`[data-n="${n}"]`); }
+function press(id, n){ if (held.has(id)) release(id); held.set(id, n); noteOn(n); const e = keyEl(n); if (e) e.classList.add('down'); }
+function release(id){ const n = held.get(id); if (n === undefined) return; held.delete(id); noteOff(n);
+  if (![...held.values()].includes(n)){ const e = keyEl(n); if (e) e.classList.remove('down'); } }
+kb.addEventListener('pointerdown', async e => {
+  e.preventDefault(); startAudio().catch(() => {});
+  const t = e.target.closest('[data-n]'); if (!t) return; press('p' + e.pointerId, +t.dataset.n);
+});
+kb.addEventListener('pointermove', e => {
+  const id = 'p' + e.pointerId; if (!held.has(id)) return;
+  const t = document.elementFromPoint(e.clientX, e.clientY); const k = t && t.closest && t.closest('[data-n]');
+  if (k && +k.dataset.n !== held.get(id)) press(id, +k.dataset.n);
+});
+for (const ev of ['pointerup', 'pointercancel']) window.addEventListener(ev, e => release('p' + e.pointerId));
+const KEYS = 'awsedftgyhujk';
+window.addEventListener('keydown', async e => {
+  if (e.repeat || e.metaKey || e.ctrlKey) return;
+  const i = KEYS.indexOf(e.key.toLowerCase());
+  if (e.key === 'z'){ octave = Math.max(1, octave - 1); buildKb(); return; }
+  if (e.key === 'x'){ octave = Math.min(7, octave + 1); buildKb(); return; }
+  if (i < 0) return; startAudio().catch(() => {}); press('k' + e.key.toLowerCase(), 12 * (octave + 1) + i);
+});
+window.addEventListener('keyup', e => release('k' + e.key.toLowerCase()));
+document.getElementById('octdn').onclick = () => { octave = Math.max(1, octave - 1); buildKb(); };
+document.getElementById('octup').onclick = () => { octave = Math.min(7, octave + 1); buildKb(); };
+// Start the sound as soon as the page opens. Browsers (iOS above all) only allow audio after a touch or key,
+// so if it can't start yet, the first touch or key anywhere on the page starts it.
+startAudio().catch(() => {});
+// iOS lets audio start only from a tap's end (touchend / click), not its start, so try on all of them until it runs.
+const KICK = ['pointerdown', 'pointerup', 'touchend', 'click', 'keydown'];
+const kick = () => { startAudio().catch(() => {}); if (ctx && ctx.state === 'running') KICK.forEach(t => removeEventListener(t, kick, true)); };
+KICK.forEach(t => addEventListener(t, kick, true));
+const ARP = { on:false, bpm:120 };
+
+/* ----- save / load: the current settings and named sounds, kept between visits and new versions -----
+   Stored per person in the page's own store (private to each viewer), with this browser's storage as a
+   fallback when the store isn't reachable. Saved: every knob, the links, the arp tempo and the options. */
+const SAVE_VER = 2, LS_CUR = 'resonator.current', LS_SOUNDS = 'resonator.sounds';
+let store = null, uid = null, sounds = {};              // sounds: name -> state
+const stat = t => { document.getElementById('savestat').textContent = t; };
+function snapshot(){
+  return { v:SAVE_VER, P:Object.assign({}, P), links:LINKS.map(L => Object.assign({}, L)), bpm:ARP.bpm, octave };
+}
+function applyState(st){
+  if (!st || !st.P) return;
+  for (const k in st.P) if (k in lib.DEFAULTS) P[k] = st.P[k];     // ignore anything a later version dropped
+  if (st.P.sweepCurve && !('scanCurve' in st.P)) P.scanCurve = st.P.sweepCurve;   // one shared curve before: Scan keeps it
+  if ((st.v || 1) < 2 && typeof st.P.hit === 'number'){                // Hit became Hit+ (end to end): same strike point
+    const t = st.P.type || 'beam', h = st.P.hit;
+    P.hit = t === 'beam' || t === 'marimba' ? Math.max(0, (0.5 * h - 0.02) / 0.96) : t === 'string' ? h / 2
+          : t === 'plate' || t === 'membrane' ? Math.max(0, (0.02 + 0.43 * h) / 0.9) : 0;
+  }
+  if (st.P.type && TT()[Math.round(P.typePos)] !== st.P.type && TT().includes(st.P.type))
+    P.typePos = TT().indexOf(st.P.type);                      // saved under an older Type order: keep the body
+  if (Array.isArray(st.links)) st.links.slice(0, LINKS.length).forEach((L, i) => {
+    if (L.leader && !LNAME[L.leader] || L.follower && !LNAME[L.follower]) return;   // a knob since removed
+    if (typeof L.lo === 'number') Object.assign(LINKS[i], { leader:L.leader || '', follower:L.follower || '', lo:L.lo, hi:L.hi });
+  });
+  if (st.bpm){ ARP.bpm = st.bpm; document.getElementById('bpm').value = st.bpm; document.getElementById('bpmv').textContent = st.bpm; sendArp(); }
+  if (st.octave){ octave = st.octave; buildKb(); }
+  document.getElementById('ceiling').checked = !!P.ceiling;
+  document.getElementById('damp').checked = !!P.damp;
+  document.getElementById('glide').checked = P.morph === 'glide';
+  document.getElementById('xfade').value = P.xfade ? '1' : '0';
+  document.getElementById('tsmooth').checked = !!P.typeSmooth;
+  if (P.typeOrder !== 'similar' && P.typeOrder !== 'all'){   // the discordance order was tried and dropped: back to similarity, same body
+    const body = TT()[Math.round(P.typePos)]; P.typeOrder = 'similar'; P.typePos = TT().indexOf(body); }
+  document.getElementById('tset').value = P.typeOrder;
+  document.getElementById('shenv').checked = !!P.shapeEnv;
+  document.getElementById('spure').checked = !!P.scanPure;
+  document.getElementById('scenv').checked = !!P.scanEnv;
+  document.getElementById('sccur').value = P.scanCurve || 'exp';
+  document.getElementById('velst').value = String(P.velStiff || 0);
+  document.getElementById('stwide').checked = !!P.stiffWide;
+  if (P.hitSrc !== 'knob' && !HIT_MAPS[P.hitSrc]) P.hitSrc = 'knob';
+  document.getElementById('hitsrc').value = P.hitSrc;
+  document.getElementById('hitsc').value = String(P.hitScatter || 0);
+  document.getElementById('shwide').checked = !!P.shapeWide;
+  document.getElementById('scend').checked = P.scanEnd === 'low';
+  if (!K4NAME[P.k4mode]) P.k4mode = 'off';
+  document.getElementById('k4mode').value = P.k4mode;
+  document.getElementById('swnat').checked = P.sweepEnd === 'natural';
+  document.getElementById('swcur').value = P.sweepCurve || 'exp';
+  document.getElementById('vol').value = P.vol;
+  renderPage(); send();
+}
+const lsGet = k => { try { return JSON.parse(localStorage.getItem(k)); } catch (e){ return null; } };
+const lsSet = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e){} };
+const slug = n => n.trim().toLowerCase().replace(/[^a-z0-9_-]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 60) || 'sound';
+function listSounds(){
+  const el = document.getElementById('mine'), names = Object.keys(sounds).sort((a, b) => a.localeCompare(b));
+  el.innerHTML = '<option value="">My sounds…</option>' + names.map(() => '<option></option>').join('');
+  names.forEach((n, i) => { el.options[i + 1].value = n; el.options[i + 1].textContent = n; });
+  document.getElementById('del').disabled = true;
+}
+// autosave: one write at a time, a moment after the last change
+let saveTimer = null, saving = false, dirty = false, ready = false;
+function autosave(){
+  if (!ready) return;
+  clearTimeout(saveTimer);
+  saveTimer = setTimeout(flush, 1200);
+}
+async function flush(){
+  const st = snapshot();
+  lsSet(LS_CUR, st);
+  if (!store) return;
+  if (saving){ dirty = true; return; }
+  saving = true;
+  try { await store.doc('current').set(st); stat('settings saved'); }
+  catch (e){ stat('saved in this browser only'); }
+  saving = false;
+  if (dirty){ dirty = false; flush(); }
+}
+document.getElementById('save').onclick = async () => {
+  const name = document.getElementById('sname').value.trim();
+  if (!name){ stat('type a name first'); document.getElementById('sname').focus(); return; }
+  const st = snapshot(); st.name = name;
+  sounds[name] = st; lsSet(LS_SOUNDS, sounds); listSounds();
+  document.getElementById('mine').value = name; document.getElementById('del').disabled = false;
+  if (store){ try { await store.doc('sounds').collection('list').doc(slug(name)).set(st); stat('saved “' + name + '”'); }
+              catch (e){ stat('saved “' + name + '” in this browser only'); } }
+  else stat('saved “' + name + '” in this browser');
+};
+document.getElementById('mine').onchange = e => {
+  const n = e.target.value; document.getElementById('del').disabled = !n;
+  if (!n || !sounds[n]) return;
+  applyState(sounds[n]); document.getElementById('sname').value = n; stat('loaded “' + n + '”');
+};
+document.getElementById('del').onclick = async () => {
+  const n = document.getElementById('mine').value; if (!n) return;
+  const st = sounds[n];
+  delete sounds[n]; lsSet(LS_SOUNDS, sounds); listSounds(); stat('deleted “' + n + '”');
+  if (store){ try { await store.doc('sounds').collection('list').doc(slug(n)).delete(); } catch (e){} }
+};
+async function initSaves(){
+  // 1) this browser's copy, at once
+  const cur = lsGet(LS_CUR); if (cur) applyState(cur);
+  sounds = lsGet(LS_SOUNDS) || {}; listSounds();
+  ready = true;
+  // 2) the page's store, when it answers: it wins, since it follows you between devices and versions
+  try {
+    const db = window.claude ? await claude.use('db') : null, user = window.claude ? await claude.use('user') : null;
+    uid = user ? await user.id() : null;
+    if (!db || !uid){ stat(cur ? 'settings restored from this browser' : ''); return; }
+    store = db.collection('data/users/' + uid);
+    const timer = setTimeout(() => stat('saved settings not reachable yet'), 10000);
+    const [c, list] = await Promise.all([store.doc('current').get(), store.doc('sounds').collection('list').get()]);
+    clearTimeout(timer);
+    if (c.exists){ ready = false; applyState(c.data()); ready = true; }   // no write-back of what was just read
+    for (const d of list.docs){ const st = d.data(); if (st && st.name) sounds[st.name] = st; }
+    lsSet(LS_SOUNDS, sounds); listSounds();
+    stat(c.exists ? 'settings restored' : '');
+    if (!c.exists && cur) flush();                         // first visit with the store: keep this browser's settings
+  } catch (e){ stat('saved settings not reachable: using this browser'); }
+}
+
+function sendArp(){
+  if (mode === 'worklet') node.port.postMessage({ type:'arp', a:ARP });
+  else if (engine) engine.setArp(ARP);
+}
+let arpLast = null;
+function arpShow(n){                 // follow the arp on the mode chart (about every 46 ms)
+  if (!ARP.on || n === undefined || n === arpLast) return;
+  arpLast = n; lastNote = n; drawModes();
+}
+document.getElementById('arp').onclick = async e => {
+  await startAudio().catch(() => {});      // a click is a gesture iOS accepts: resume here too
+  ARP.on = !ARP.on;
+  e.target.textContent = ARP.on ? '■ Arp' : '▶ Arp'; e.target.classList.toggle('on', ARP.on);
+  sendArp();
+};
+document.getElementById('bpm').oninput = e => { ARP.bpm = +e.target.value; document.getElementById('bpmv').textContent = ARP.bpm; sendArp(); autosave(); };
+
+syncTypes(); renderPage(); buildKb(); drawModes(); updateCpu();
+initSaves();
+</script>
+</body>
+</html>
