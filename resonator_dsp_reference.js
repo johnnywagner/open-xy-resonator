@@ -24,7 +24,7 @@ function DSP(){
 
   const DEFAULTS = { type:'beam', typePos:5, morph:'blend', xfade:true, typeSmooth:false, scanPure:false, wide:true, scan:-1, wideAmt:null, scanDepth:null, shapeEnv:false, scanEnv:false, scanK:null, sweepEnd:'zero', sweepCurve:'exp', scanCurve:'exp', shapeWide:false, scanEnd:'zero', velStiff:0, stiffWide:false, hitScatter:0, hitJ:0, hitSrc:'knob', typeOrder:'similar', inKey:'off', liveGlide:false, snap:'off', k4dyn:null, k4u:0, spinCurve:'lin', lean:false, paf:0, modeN:4, swMode:'off', tune:0, tuneMode:'clean', whoop:0.5, spin:0, ripple:0, k4:0, k4mode:'off', radiusFlip:false, trim:1, play:'strike', hit:0.3, damping:0, material:0, stiff:0.6,
     stretch:0.5, noise:0.08, color:0.6, modes:12, shape:0.5, vel:0.8, vol:0.6,
-    atk:0, dec:0.91, sus:0.32, rel:1, ceiling:true, damp:false };
+    atk:0, dec:0.91, sus:0.32, rel:1, ceiling:11025, damp:false };
 
   const TYPES = ['membrane', 'string', 'tube', 'plate', 'pipe', 'beam', 'marimba'];   // by measured similarity; Bar and Marimba at the top, for the shine
   // p.typeOrder 'discord': most discordant (furthest from a harmonic series, roughest) to least, as measured
@@ -421,6 +421,9 @@ function DSP(){
     if (kind === 'chase'){ const rate = 0.5 + 7.5 * a * a, ph = (rate * t) % 1; return [a * ph + (1 - a) * 1, 1 - 0.45 * a]; }
     return [u, 1];
   }
+  // the ceiling: modes above it ring unheard. true (old saves) = 11 kHz; 14700 keeps the lean loop's x within 2x of y
+  // (theta <= 2pi/3 at 44.1 kHz); 'off' / false = 0.47 sr, fine in the mockup but past the lean loop's headroom on the device
+  function ceilHz(c, sr){ return c === true ? 11025 : typeof c === 'number' ? Math.min(c, 0.47 * sr) : (+c > 0 ? Math.min(+c, 0.47 * sr) : 0.47 * sr); }
   function spotGain(r, R, wd, k){ return 0.04 + Math.exp(-Math.pow(Math.log2(r / R) / wd, 2)) + (k === 0 ? 0.12 : 0); }
   const WHOOP_STOPS = [24, 19, 12, 7, 0];
   function whoopLadder(u){
@@ -691,7 +694,7 @@ function DSP(){
     tune(v){
       const p = this.p, sr = this.sr;
       const f0 = 440 * Math.pow(2, (v.note - 69) / 12);
-      const ceil = p.ceiling ? 11025 : 0.47 * sr;
+      const ceil = ceilHz(p.ceiling, sr);
       let T = t60(p.damping);
       if (v.damped) T = Math.min(T, envT.rel(p.rel) * 0.4);
       for (let slot = 0; slot < 2; slot++){
@@ -907,7 +910,7 @@ function DSP(){
             const q = slot * NS + k; if (!v.rr[q]) continue;
             const km = k % MAXM;
             if (wh){
-              const th = 2 * Math.PI * Math.min(0.3 * sr, v.f[q] * motionPitch('whoop', p.whoop, km, t, v.vel0 || 0.8)) / sr;   // held below 0.3 sr (13 kHz): far past the 11 kHz ceiling, and where the lean loop's retune stays well-conditioned
+              const th = 2 * Math.PI * Math.min(0.34 * sr, v.f[q] * motionPitch('whoop', p.whoop, km, t, v.vel0 || 0.8)) / sr;   // held below 0.34 sr (15 kHz at 44.1): past the 14.7 kHz ceiling, and where the lean loop's retune stays well-conditioned
               v.tr[q] = v.rr[q] * Math.cos(th); v.ti[q] = v.rr[q] * Math.sin(th);
               if (v.t === 0){ v.pr[q] = v.tr[q]; v.pi[q] = v.ti[q]; }   // the strike lands on Whoop's starting pitch (no slide from the plain note during it)
             }
@@ -1030,6 +1033,6 @@ function DSP(){
       return active;
     }
   }
-  return { Engine, spreadWarp, tunePlace, whoopLadder, spotFocus, buildModes, DEFAULTS, MAXM, NS, NV, t60, TYPES, ORDERS, orderOf, stepInfo, shapeVal, stretchExp };
+  return { ceilHz, Engine, spreadWarp, tunePlace, whoopLadder, spotFocus, buildModes, DEFAULTS, MAXM, NS, NV, t60, TYPES, ORDERS, orderOf, stepInfo, shapeVal, stretchExp };
 }
 if (typeof module !== "undefined") module.exports = DSP;

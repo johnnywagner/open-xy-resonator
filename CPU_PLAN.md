@@ -116,6 +116,7 @@ x ·= rN;  y ·= rN;  g = g_target
 
 Notes:
 - **Output is y**, the exact sine. x is the helper: its amplitude is y's divided by cos(θ/2). So keep θ ≤ 0.6π (the mockup now holds Whoop-raised modes below 0.3·sr, about 13 kHz). That keeps x within 1.7× y; give the state that much headroom in Q31.
+- **The ceiling.** The old 11 kHz ceiling looks like a leftover from the earlier half-rate plan; it saves no CPU (modes above it still run, silent). The lean loop needs its own limit for headroom: **14.7 kHz** keeps x within 2× y (θ ≤ 2π/3 at 44.1 kHz). The mockup's Ceiling dropdown (11 / 14.7 kHz / off) lets you compare them. In tests the mallet's own roll-off already makes the difference small: the same level, and at most about 1 dB more top end on bright bodies played high.
 - **Starting a note:** x = A·cos(θ/2), y = 0. In practice the strike's input does this.
 - **Start notes at Whoop's starting pitch.** This was a bug in the phasor path that the lean work exposed. Before the fix, the strike landed while the pole was still sliding from the plain note to Whoop's first step. That made Whoop notes about 0.7 dB quieter (sharp start) or 0.9 dB louder (flat start), with the overtones shifted by several dB. The mockup's phasor path is now fixed too, so the two agree within 0.2 dB. In the port, set the poles to the whooped pitch before the first block.
 - The crossfade stays exactly as it is: both banks run the lean loop.
