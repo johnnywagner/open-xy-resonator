@@ -81,6 +81,8 @@ coordinates (struck end to end; see `rawModes`, `p.wide`).
 
 ## Budget and the Metal lessons
 
+**Update: see `CPU_PLAN.md`.** The lean loop (magic circle, block-rate coefficients) brings 4 modes from 5% to about 3.2%, and 8 modes to about 4.6%, measured on Blackfin instruction counts.
+
 - Target ≤ 15,000 instructions per voice block. Above ~24,000, audio drops. The profiler recommends average and
   peak ≤ 3.5% of 580,352 cycles.
 - Estimate: ~3,500 + 900 per mode ≈ 14.3k at 12 modes (crossfade: 2 × 6).
