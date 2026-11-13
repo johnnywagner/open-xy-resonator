@@ -22,9 +22,9 @@ function DSP(){
     [8.6537,0],[8.7715,5],[9.7610,3],[9.9361,6],[10.1735,1],[11.0647,4],[11.0864,7],[11.6198,2],
     [11.7915,0],[12.2251,8],[12.3386,5],[13.0152,3],[13.3237,1],[13.3543,9],[13.5893,6],[14.3725,4]];
 
-  const DEFAULTS = { type:'beam', typePos:5, morph:'blend', xfade:true, typeSmooth:false, scanPure:false, wide:true, scan:-1, wideAmt:null, scanDepth:null, shapeEnv:false, scanEnv:false, scanK:null, sweepEnd:'zero', sweepCurve:'exp', scanCurve:'exp', shapeWide:false, scanEnd:'zero', velStiff:0, stiffWide:false, hitScatter:0, hitJ:0, hitSrc:'knob', typeOrder:'similar', inKey:'off', liveGlide:false, snap:'off', k4dyn:null, k4u:0, spinCurve:'lin', lean:false, paf:0, pafStyle:'strike', modeN:4, over:'mute', swMode:'off', tune:0, tuneMode:'clean', whoop:0.5, spin:0, ripple:0, k4:0, k4mode:'off', radiusFlip:false, trim:1, play:'strike', hit:0.3, damping:0, material:0, stiff:0.6,
+  const DEFAULTS = { type:'beam', typePos:5, morph:'blend', xfade:true, typeSmooth:false, scanPure:false, wide:true, scan:-1, wideAmt:null, scanDepth:null, shapeEnv:false, scanEnv:false, scanK:null, sweepEnd:'zero', sweepCurve:'exp', scanCurve:'exp', shapeWide:false, scanEnd:'zero', velStiff:0, stiffWide:false, hitScatter:0, hitJ:0, hitSrc:'knob', typeOrder:'similar', inKey:'off', liveGlide:false, snap:'off', k4dyn:null, k4u:0, spinCurve:'lin', lean:false, paf:0, pafStyle:'strike', modeN:4, over:'fold', swMode:'off', tune:0, tuneMode:'clean', whoop:0.5, spin:0, ripple:0, k4:0, k4mode:'off', radiusFlip:false, trim:1, play:'strike', hit:0.3, damping:0, material:0, stiff:0.6,
     stretch:0.5, noise:0.08, color:0.6, modes:12, shape:0.5, vel:0.8, vol:0.6,
-    atk:0, dec:0.91, sus:0.32, rel:1, ceiling:11025, damp:false };
+    atk:0, dec:0.91, sus:0.32, rel:1, ceiling:20000, damp:false };
 
   const TYPES = ['membrane', 'string', 'tube', 'plate', 'pipe', 'beam', 'marimba'];   // by measured similarity; Bar and Marimba at the top, for the shine
   // p.typeOrder 'discord': most discordant (furthest from a harmonic series, roughest) to least, as measured
@@ -435,6 +435,7 @@ function DSP(){
   //   fold     it drops by octaves until it is under the ceiling (B = 0.9 x ceiling), keeping its pitch class, so
   //            fifths stay fifths. Its level dips to nothing just at each fold (over 0.08 octave either side), so
   //            nothing jumps as Bloom or Type move a ringing note across one
+  //   fold2    the same, one octave further down: with a 20 kHz ceiling they land at 4.5..9 kHz, clearly heard
   //   squeeze  above a knee an octave under the ceiling, the overtones' spacing is compressed (smoothly, in log
   //            frequency) so they bunch up under the ceiling instead of passing it: all heard, closer together
   //   fit      the whole body is narrowed for high keys: every ratio raised to a power (<= 1) so the top overtone
@@ -452,12 +453,12 @@ function DSP(){
       fg[k] = 1;
       if (k % MAXM >= s.used[(k / MAXM) | 0]){ fq[k] = 0; continue; }
       let f = f0 * s.ratio[k];
-      if (mode === 'fold'){
+      if (mode === 'fold' || mode === 'fold2'){
         const y = Math.log2(f / B);
         if (y > -0.08){
           const d = y < 0 ? -y : Math.min(y - Math.floor(y), Math.ceil(y) - y);
           fg[k] = Math.min(1, d / 0.08);
-          if (y > 0){ f = f / Math.pow(2, Math.ceil(y)); if (k % MAXM) moved.push(k); }
+          if (y > 0){ f = f / Math.pow(2, Math.ceil(y) + (mode === 'fold2' ? 1 : 0)); if (k % MAXM) moved.push(k); }
         }
       } else if (mode === 'squeeze'){
         if (f > K){ const x = Math.log2(f / K); f = K * Math.pow(2, L * (1 - Math.exp(-x / L))); if (k % MAXM) moved.push(k); }
@@ -1002,7 +1003,7 @@ function DSP(){
             const q = slot * NS + k; if (!v.rr[q]) continue;
             const km = k % MAXM;
             if (wh){
-              const th = 2 * Math.PI * Math.min(0.34 * sr, v.f[q] * motionPitch('whoop', p.whoop, km, t, v.vel0 || 0.8)) / sr;   // held below 0.34 sr (15 kHz at 44.1): past the 14.7 kHz ceiling, and where the lean loop's retune stays well-conditioned
+              const th = 2 * Math.PI * Math.min(0.45 * sr, v.f[q] * motionPitch('whoop', p.whoop, km, t, v.vel0 || 0.8)) / sr;   // held below 0.45 sr (19.8 kHz at 44.1): within the lean loop's 8x headroom for x
               v.tr[q] = v.rr[q] * Math.cos(th); v.ti[q] = v.rr[q] * Math.sin(th);
               if (v.t === 0){ v.pr[q] = v.tr[q]; v.pi[q] = v.ti[q]; }   // the strike lands on Whoop's starting pitch (no slide from the plain note during it)
             }

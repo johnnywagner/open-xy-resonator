@@ -132,3 +132,11 @@ Each stop is a "catch" (`catchStop`):
 - **Tidy-up:** order is kept. A gap g < 40 cents between neighbours becomes g·(g − 20)/20, drawing them smoothly onto one note (no beating).
 - **Smoothness:** this is continuous as Type, Spread and Tune move. Sweeping Type on a ringing note at every stop gives the same high-frequency content as with Tune at 00 (no clicks), in both the phasor and lean loops.
 - **Cost:** the work is only per mode, at rebuild time: a few compares and multiplies. Nothing per sample.
+
+**Ceiling: 20 kHz, with fold** (`ceiling: 20000`, `over: 'fold'`; replaces the 11 kHz ceiling). Formulas are in `CPU_PLAN.md`, under "Over the ceiling".
+- **Fold rule:** an overtone above B = 0.9 × 20 kHz = 18 kHz drops by octaves until it is under B. Its gain dips to 0 within 0.08 octave of each fold point.
+- **Collisions:** a moved overtone within 40 cents of another is drawn onto it.
+- **"Fold deep"** (`over: 'fold2'`) drops one octave further, landing folded overtones at about 4.5–9 kHz instead of 9–18 kHz. Choose by ear.
+- **Lean loop headroom:** keep its state at or below 1/8 of full scale, so x (up to 8× y near 20 kHz) fits in Q31.
+- **Whoop:** its raised pitch is held below 0.45·sr.
+- **Cost:** nothing per sample; one log2/pow per mode at rebuild.
