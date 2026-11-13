@@ -22,7 +22,7 @@ function DSP(){
     [8.6537,0],[8.7715,5],[9.7610,3],[9.9361,6],[10.1735,1],[11.0647,4],[11.0864,7],[11.6198,2],
     [11.7915,0],[12.2251,8],[12.3386,5],[13.0152,3],[13.3237,1],[13.3543,9],[13.5893,6],[14.3725,4]];
 
-  const DEFAULTS = { type:'beam', typePos:5, morph:'blend', xfade:true, typeSmooth:false, scanPure:false, wide:true, scan:-1, wideAmt:null, scanDepth:null, shapeEnv:false, scanEnv:false, scanK:null, sweepEnd:'zero', sweepCurve:'exp', scanCurve:'exp', shapeWide:false, scanEnd:'zero', velStiff:0, stiffWide:false, hitScatter:0, hitJ:0, hitSrc:'knob', typeOrder:'similar', inKey:'off', liveGlide:false, snap:'off', k4dyn:null, k4u:0, spinCurve:'lin', lean:false, paf:0, pafStyle:'strike', modeN:4, swMode:'off', tune:0, tuneMode:'clean', whoop:0.5, spin:0, ripple:0, k4:0, k4mode:'off', radiusFlip:false, trim:1, play:'strike', hit:0.3, damping:0, material:0, stiff:0.6,
+  const DEFAULTS = { type:'beam', typePos:5, morph:'blend', xfade:true, typeSmooth:false, scanPure:false, wide:true, scan:-1, wideAmt:null, scanDepth:null, shapeEnv:false, scanEnv:false, scanK:null, sweepEnd:'zero', sweepCurve:'exp', scanCurve:'exp', shapeWide:false, scanEnd:'zero', velStiff:0, stiffWide:false, hitScatter:0, hitJ:0, hitSrc:'knob', typeOrder:'similar', inKey:'off', liveGlide:false, snap:'off', k4dyn:null, k4u:0, spinCurve:'lin', lean:false, paf:0, pafStyle:'strike', modeN:4, over:'mute', swMode:'off', tune:0, tuneMode:'clean', whoop:0.5, spin:0, ripple:0, k4:0, k4mode:'off', radiusFlip:false, trim:1, play:'strike', hit:0.3, damping:0, material:0, stiff:0.6,
     stretch:0.5, noise:0.08, color:0.6, modes:12, shape:0.5, vel:0.8, vol:0.6,
     atk:0, dec:0.91, sus:0.32, rel:1, ceiling:11025, damp:false };
 
@@ -429,6 +429,50 @@ function DSP(){
   // the ceiling: modes above it ring unheard. true (old saves) = 11 kHz; 14700 keeps the lean loop's x within 2x of y
   // (theta <= 2pi/3 at 44.1 kHz); 'off' / false = 0.47 sr, fine in the mockup but past the lean loop's headroom on the device
   function ceilHz(c, sr){ return c === true ? 11025 : typeof c === 'number' ? Math.min(c, 0.47 * sr) : (+c > 0 ? Math.min(+c, 0.47 * sr) : 0.47 * sr); }
+  // Over the top (p.over): what happens to an overtone the key and the body (Bloom, Spread, a bright Type) put
+  // above the ceiling. Fills fq (Hz) and fg (an extra gain) for each mode of a set, for the note f0.
+  //   mute     as before: it rings unheard (faded out over the last 10% below the ceiling)
+  //   fold     it drops by octaves until it is under the ceiling (B = 0.9 x ceiling), keeping its pitch class, so
+  //            fifths stay fifths. Its level dips to nothing just at each fold (over 0.08 octave either side), so
+  //            nothing jumps as Bloom or Type move a ringing note across one
+  //   squeeze  above a knee an octave under the ceiling, the overtones' spacing is compressed (smoothly, in log
+  //            frequency) so they bunch up under the ceiling instead of passing it: all heard, closer together
+  //   fit      the whole body is narrowed for high keys: every ratio raised to a power (<= 1) so the top overtone
+  //            just fits under the ceiling. The shape's proportions are kept; Tune's exact intervals are not
+  // fold and squeeze can land an overtone a hair from another: within 40 cents it is drawn onto it (no beating).
+  function overTop(s, f0, ceil, sr, mode, fq, fg){
+    const B = 0.9 * ceil, K = ceil / 2, L = Math.log2(0.88 * ceil / K);
+    let lam = 1;
+    if (mode === 'fit'){
+      let rmax = 1; for (let k = 0; k < NS; k++) if (k % MAXM < s.used[(k / MAXM) | 0]) rmax = Math.max(rmax, s.ratio[k]);
+      if (rmax > 1.0001 && f0 * rmax > B) lam = Math.max(0.05, Math.min(1, Math.log2(Math.max(1.0001, B / f0)) / Math.log2(rmax)));
+    }
+    const moved = [];
+    for (let k = 0; k < NS; k++){
+      fg[k] = 1;
+      if (k % MAXM >= s.used[(k / MAXM) | 0]){ fq[k] = 0; continue; }
+      let f = f0 * s.ratio[k];
+      if (mode === 'fold'){
+        const y = Math.log2(f / B);
+        if (y > -0.08){
+          const d = y < 0 ? -y : Math.min(y - Math.floor(y), Math.ceil(y) - y);
+          fg[k] = Math.min(1, d / 0.08);
+          if (y > 0){ f = f / Math.pow(2, Math.ceil(y)); if (k % MAXM) moved.push(k); }
+        }
+      } else if (mode === 'squeeze'){
+        if (f > K){ const x = Math.log2(f / K); f = K * Math.pow(2, L * (1 - Math.exp(-x / L))); if (k % MAXM) moved.push(k); }
+      } else if (mode === 'fit' && lam < 1){
+        f = f0 * Math.pow(s.ratio[k], lam);
+      }
+      fq[k] = Math.min(f, 0.49 * sr);
+    }
+    for (const k of moved){                                     // a moved overtone a hair from another: drawn onto it
+      let best = 0, bd = 1e9;
+      for (let j = 0; j < NS; j++){ if (j === k || !fq[j]) continue; const d = 1200 * Math.log2(fq[k] / fq[j]); if (Math.abs(d) < Math.abs(bd)){ bd = d; best = j; } }
+      const a = Math.abs(bd);
+      if (a < 40) fq[k] = fq[best] * Math.pow(2, Math.sign(bd) * Math.max(0, a * (a - 20) / 20) / 1200);
+    }
+  }
   function spotGain(r, R, wd, k){ return 0.04 + Math.exp(-Math.pow(Math.log2(r / R) / wd, 2)) + (k === 0 ? 0.12 : 0); }
   const WHOOP_STOPS = [24, 19, 12, 7, 0];
   function whoopLadder(u){
@@ -758,12 +802,14 @@ function DSP(){
           }
           for (let k = o + s.used[bank]; k < o + MAXM; k++){ v.b[k] = 0; v.tog[k] = 0; v.g[k] = 0; }
         }
+        const FQ = this.fq || (this.fq = new Float64Array(NS)), FG = this.fg || (this.fg = new Float64Array(NS));
+        overTop(s, f0, ceil, sr, p.over, FQ, FG);
         for (let k = 0; k < NS; k++){
           if (k % MAXM >= s.used[(k / MAXM) | 0]) continue;
           const q = base + k, gb = (q / MAXM) | 0;
-          const f = Math.min(f0 * s.ratio[k], 0.49 * sr);
+          const f = FQ[k];
           v.f[q] = f;
-          const og = w * s.w[k] * (f >= ceil ? 0 : Math.min(1, (ceil - f) / (0.1 * ceil)));
+          const og = w * s.w[k] * FG[k] * (f >= ceil ? 0 : Math.min(1, (ceil - f) / (0.1 * ceil)));
           const Tb = T;
           const ring = Math.min(40, Math.max(0.005, Tb * s.tmul[k]));
           const th = 2 * Math.PI * f / sr, r = Math.exp(-6.9078 / (ring * sr));
@@ -1079,6 +1125,6 @@ function DSP(){
       return active;
     }
   }
-  return { ceilHz, Engine, spreadWarp, tunePlace, whoopLadder, spotFocus, buildModes, DEFAULTS, MAXM, NS, NV, t60, TYPES, ORDERS, orderOf, stepInfo, shapeVal, stretchExp };
+  return { overTop, ceilHz, Engine, spreadWarp, tunePlace, whoopLadder, spotFocus, buildModes, DEFAULTS, MAXM, NS, NV, t60, TYPES, ORDERS, orderOf, stepInfo, shapeVal, stretchExp };
 }
 if (typeof module !== "undefined") module.exports = DSP;

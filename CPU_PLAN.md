@@ -115,8 +115,8 @@ x ·= rN;  y ·= rN;  g = g_target
 ```
 
 Notes:
-- **Output is y**, the exact sine. x is the helper: its amplitude is y's divided by cos(θ/2). So keep θ ≤ 0.6π (the mockup now holds Whoop-raised modes below 0.3·sr, about 13 kHz). That keeps x within 1.7× y; give the state that much headroom in Q31.
-- **The ceiling.** The old 11 kHz ceiling looks like a leftover from the earlier half-rate plan; it saves no CPU (modes above it still run, silent). The lean loop needs its own limit for headroom: **14.7 kHz** keeps x within 2× y (θ ≤ 2π/3 at 44.1 kHz). The mockup's Ceiling dropdown (11 / 14.7 kHz / off) lets you compare them. In tests the mallet's own roll-off already makes the difference small: the same level, and at most about 1 dB more top end on bright bodies played high.
+- **Output is y**, the exact sine. x is the helper: its amplitude is y's divided by cos(θ/2): 1.7× at 13 kHz, 2× at 14.7 kHz, 8× at 20.3 kHz. Q31 has range to spare, so keep the state at or below 1/8 of full scale (−18 dB) and modes up to about 20 kHz fit. That costs 3 bits; the noise floor is still near −150 dB. The mockup holds Whoop-raised modes below 0.34·sr.
+- **The ceiling.** The old 11 kHz ceiling looks like a leftover from the earlier half-rate plan; it saves no CPU (modes above it still run, silent). With the state kept at or below 1/8 of full scale, the lean loop handles modes up to about 20 kHz, so the ceiling can sit anywhere up to there for no CPU. The mockup's Ceiling dropdown (11 / 14.7 kHz / off) lets you compare them. In tests the mallet's own roll-off already makes the difference small: the same level, and at most about 1 dB more top end on bright bodies played high.
 - **Starting a note:** x = A·cos(θ/2), y = 0. In practice the strike's input does this.
 - **Start notes at Whoop's starting pitch.** This was a bug in the phasor path that the lean work exposed. Before the fix, the strike landed while the pole was still sliding from the plain note to Whoop's first step. That made Whoop notes about 0.7 dB quieter (sharp start) or 0.9 dB louder (flat start), with the overtones shifted by several dB. The mockup's phasor path is now fixed too, so the two agree within 0.2 dB. In the port, set the poles to the whooped pitch before the first block.
 - The crossfade stays exactly as it is: both banks run the lean loop.
@@ -148,3 +148,19 @@ Measured: the spotlight is about −8 dB one harmonic either side. Its level aga
 - [ ] Try 6 and 8 modes (pick them in the mockup first); keep the count that sounds best within budget.
 - [ ] Only then, if you liked it in the mockup, add Shimmer (one carrier).
 - [ ] Re-profile with chords: the per-voice cost multiplies by the voices sounding.
+
+## Over the ceiling (Bloom, bright bodies, high keys)
+
+At high Bloom on the bright bodies, overtones reach 50–99× the note. From about C4 up, some of those are above 20 kHz, so no ceiling, and no 44.1 kHz hardware, can play them. Raising the ceiling to 20 kHz therefore helps only partly: with the brightest body at Bloom 99, C4 still keeps only 2 of 4.
+
+The fix is to move those overtones down, not to raise the ceiling (`overTop()` in the reference; mockup setting "Over the ceiling"):
+
+| Option | What it does | Keeps | Changes |
+|---|---|---|---|
+| mute | As before: an overtone above the ceiling rings unheard | — | high notes lose overtones |
+| fold | Drop by octaves until under B = 0.9 × ceiling. Gain dips to 0 within 0.08 octave of each fold point, so Bloom/Type sweeps don't jump | pitch class: fifths stay fifths, so Tune stops survive | order of the overtones |
+| squeeze | Above a knee (ceiling/2), log frequency compressed: x′ = L(1 − e^(−x/L)), L = log2(1.76), with slope 1 at the knee | everything heard, in order | top overtones bunch together |
+| fit | Narrow the whole body for high keys: ratio^λ with λ = log2(B/f0)/log2(r_max), clamped to [0.05, 1] | the body's shape, proportionally | Tune's exact intervals |
+
+- **Collisions:** fold and squeeze draw a moved overtone within 40 cents of another onto it smoothly: a gap d becomes d(d − 20)/20.
+- **Cost:** per mode at rebuild time only: one log2 and one pow (use tables). No per-sample work.
