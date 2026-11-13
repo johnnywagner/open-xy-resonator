@@ -22,7 +22,7 @@ function DSP(){
     [8.6537,0],[8.7715,5],[9.7610,3],[9.9361,6],[10.1735,1],[11.0647,4],[11.0864,7],[11.6198,2],
     [11.7915,0],[12.2251,8],[12.3386,5],[13.0152,3],[13.3237,1],[13.3543,9],[13.5893,6],[14.3725,4]];
 
-  const DEFAULTS = { type:'beam', typePos:5, morph:'blend', xfade:true, typeSmooth:false, scanPure:false, wide:true, scan:-1, wideAmt:null, scanDepth:null, shapeEnv:false, scanEnv:false, scanK:null, sweepEnd:'zero', sweepCurve:'exp', scanCurve:'exp', shapeWide:false, scanEnd:'zero', velStiff:0, stiffWide:false, hitScatter:0, hitJ:0, hitSrc:'knob', typeOrder:'similar', inKey:'off', liveGlide:false, snap:'off', k4dyn:null, k4u:0, spinCurve:'lin', lean:false, paf:0, modeN:4, swMode:'off', tune:0, tuneMode:'clean', whoop:0.5, spin:0, ripple:0, k4:0, k4mode:'off', radiusFlip:false, trim:1, play:'strike', hit:0.3, damping:0, material:0, stiff:0.6,
+  const DEFAULTS = { type:'beam', typePos:5, morph:'blend', xfade:true, typeSmooth:false, scanPure:false, wide:true, scan:-1, wideAmt:null, scanDepth:null, shapeEnv:false, scanEnv:false, scanK:null, sweepEnd:'zero', sweepCurve:'exp', scanCurve:'exp', shapeWide:false, scanEnd:'zero', velStiff:0, stiffWide:false, hitScatter:0, hitJ:0, hitSrc:'knob', typeOrder:'similar', inKey:'off', liveGlide:false, snap:'off', k4dyn:null, k4u:0, spinCurve:'lin', lean:false, paf:0, pafStyle:'classic', modeN:4, swMode:'off', tune:0, tuneMode:'clean', whoop:0.5, spin:0, ripple:0, k4:0, k4mode:'off', radiusFlip:false, trim:1, play:'strike', hit:0.3, damping:0, material:0, stiff:0.6,
     stretch:0.5, noise:0.08, color:0.6, modes:12, shape:0.5, vel:0.8, vol:0.6,
     atk:0, dec:0.91, sus:0.32, rel:1, ceiling:11025, damp:false };
 
@@ -852,14 +852,22 @@ function DSP(){
       for (let k = 0; k < NS; k++){ const q = v.act * NS + k; if (v.rr[q] && v.g[q]){ top = Math.max(top, v.f[q] / (440 * Math.pow(2, (v.note - 69) / 12))); n++; } }
       let F = p.k4dyn ? spotFocus(p.k4dyn, p.k4u, t)[0] : p.scan >= 0 ? p.scan : 0.5;
       if (p.ripple > 0.005){ const u = p.ripple; F += 0.4 * u * Math.sin(2 * Math.PI * (0.8 + 6.2 * u * u) * t); }
+      // styles (p.pafStyle): bold reaches past the body's top overtone (up to an octave above it) with a narrower,
+      // whistlier peak, and up to 11 dB louder at 99; halo's spotlight climbs as the note rings (up to +0.35 of the
+      // range over about a second), and the layer swells in and outlasts the body (below)
+      const st = p.pafStyle || 'classic', u = p.paf;
+      if (st === 'halo') F += 0.35 * u * (1 - Math.exp(-t / 0.6));
+      if (st === 'strike') F += (1 - Math.min(1, F)) * 0.7 * u;      // strike: the spotlight leans up toward the top overtone too
       F = Math.min(1, Math.max(0, F));
-      const cMax = Math.max(1, 0.45 * sr / f0), c = Math.min(cMax, Math.max(1, Math.pow(Math.max(top, 2), 0.93 * F)));
-      const kk = 0.55 * c, ni = Math.floor(c), fr = c - ni, gk = Math.sqrt(kk) / 0.52;
+      const reach = st === 'bold' ? 1 + u : 1;
+      const cMax = Math.max(1, 0.45 * sr / f0), c = Math.min(cMax, Math.max(1, reach * Math.pow(Math.max(top, 2), 0.93 * F)));
+      const kk = 0.55 * c * (st === 'bold' ? 1 + 1.5 * u : 1), ni = Math.floor(c), fr = c - ni, gk = Math.sqrt(kk) / 0.52;
       const spin = p.typeOrder === 'v2' && p.spin > 0.005 ? motionLevel('spin', p.spin, 0, t, n) : 1;
       // level: the knob, the strike's velocity, the body's own fundamental ring
       if (v.lE === undefined || v.lT0 !== v.t0id){ v.lE = 1; v.lT0 = v.t0id; v.pph = 0; }
-      const T = Math.max(0.05, v.lT || 2), dec = Math.exp(-6.9078 * len / (T * sr));
-      const a0 = (v.lA || 0), a1 = p.paf * 0.5 * (v.vel0 || 0.8) * v.lE * spin * gk, da = (a1 - a0) / len;
+      const T = Math.max(0.05, v.lT || 2) * (st === 'halo' ? 1.5 + 2 * u : 1), dec = Math.exp(-6.9078 * len / (T * sr));
+      const boost = st === 'bold' ? 1 + 2.5 * u : st === 'halo' ? (1 + 1.2 * u) * (1 - Math.exp(-t / (0.05 + 0.3 * u))) : 1;   // halo: a 50..350 ms swell
+      const a0 = (v.lA || 0), a1 = p.paf * 0.5 * (v.vel0 || 0.8) * v.lE * spin * gk * boost, da = (a1 - a0) / len;
       let ph = v.pph, A = a0; const inc = f0 / sr;
       for (let i = 0; i < len; i++){
         const sp = Math.sin(Math.PI * ph), m = 1 / (1 + kk * kk * sp * sp);
