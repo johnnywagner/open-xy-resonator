@@ -22,7 +22,7 @@ function DSP(){
     [8.6537,0],[8.7715,5],[9.7610,3],[9.9361,6],[10.1735,1],[11.0647,4],[11.0864,7],[11.6198,2],
     [11.7915,0],[12.2251,8],[12.3386,5],[13.0152,3],[13.3237,1],[13.3543,9],[13.5893,6],[14.3725,4]];
 
-  const DEFAULTS = { type:'beam', typePos:5, morph:'blend', xfade:true, typeSmooth:false, scanPure:false, wide:true, scan:-1, wideAmt:null, scanDepth:null, shapeEnv:false, scanEnv:false, scanK:null, sweepEnd:'zero', sweepCurve:'exp', scanCurve:'exp', shapeWide:false, scanEnd:'zero', velStiff:0, stiffWide:false, hitScatter:0, hitJ:0, hitSrc:'knob', typeOrder:'similar', inKey:'off', liveGlide:false, snap:'off', k4dyn:null, k4u:0, spinCurve:'lin', lean:false, paf:0, pafStyle:'classic', modeN:4, swMode:'off', tune:0, tuneMode:'clean', whoop:0.5, spin:0, ripple:0, k4:0, k4mode:'off', radiusFlip:false, trim:1, play:'strike', hit:0.3, damping:0, material:0, stiff:0.6,
+  const DEFAULTS = { type:'beam', typePos:5, morph:'blend', xfade:true, typeSmooth:false, scanPure:false, wide:true, scan:-1, wideAmt:null, scanDepth:null, shapeEnv:false, scanEnv:false, scanK:null, sweepEnd:'zero', sweepCurve:'exp', scanCurve:'exp', shapeWide:false, scanEnd:'zero', velStiff:0, stiffWide:false, hitScatter:0, hitJ:0, hitSrc:'knob', typeOrder:'similar', inKey:'off', liveGlide:false, snap:'off', k4dyn:null, k4u:0, spinCurve:'lin', lean:false, paf:0, pafStyle:'strike', modeN:4, swMode:'off', tune:0, tuneMode:'clean', whoop:0.5, spin:0, ripple:0, k4:0, k4mode:'off', radiusFlip:false, trim:1, play:'strike', hit:0.3, damping:0, material:0, stiff:0.6,
     stretch:0.5, noise:0.08, color:0.6, modes:12, shape:0.5, vel:0.8, vol:0.6,
     atk:0, dec:0.91, sus:0.32, rel:1, ceiling:11025, damp:false };
 
@@ -346,7 +346,12 @@ function DSP(){
   //   harm / odd            the nearest whole-number overtone of the note (all, or odd ones only)
   const EDO5 = [0, 240, 480, 720, 960];
   const TUNE_JOURNEYS = {
-    clean:     [ ['free', 'free'], ['tame', 'sour caught'], [[0, 100, 200, 300, 400, 500, 600, 700, 800, 900, 1000, 1100], 'semitones'],
+    // clean: each stop catches overtones that come within reach of an octave or a fifth of the note, and leaves the
+    // rest exactly where they are (see catchStop). Reaches in cents of dead zone {o: octaves, f: fifths}.
+    clean:     [ ['free', 'free'], [{ o:50, f:50 }, 'sour caught'], [{ o:50, f:250 }, 'fifths'],
+                 [{ o:250, f:250 }, 'fifths & octaves'], [{ o:600, f:40, r:0.15 }, 'octaves'] ],
+    // the earlier row, kept to compare
+    chords:    [ ['free', 'free'], ['tame', 'sour caught'], [[0, 100, 200, 300, 400, 500, 600, 700, 800, 900, 1000, 1100], 'semitones'],
                  [[0, 400, 700], 'chord tones'], [[0, 700], 'fifths & octaves'] ],
     // materials: metal (as built), the gamelan's five even steps, a church bell's minor-third chord, a toy's
     // whole tones, a wood tube's odd overtones (hollow, clarinet-like), glass's whole harmonic series
@@ -471,13 +476,46 @@ function DSP(){
     const a0 = Math.min(1, Math.max(0, (x - i - 0.18) / 0.64)), a = a0 * a0 * (3 - 2 * a0);
     return { J, i, a };
   }
+  // A clean stop (catch reaches {o, f}). The targets are every octave and every pure fifth (3:2, 701.955 cents)
+  // above the note, never the note itself. A target reaches out its dead zone (inside it an overtone sits exactly on
+  // the target) plus 30% more (r; 15% on the octaves stop) as a short ramp back to untouched; two neighbouring targets share the gap between them
+  // in proportion, so their zones never overlap. Beyond every reach an overtone is left exactly as built.
+  // Overtones claim from the lowest up: a target already taken (by strength s) reaches only 40 cents for the next
+  // one, blended by s, so a second overtone joins it only if it nearly sat there anyway (no near-unison beating),
+  // and nothing jumps as Type or Spread move the body. Two overtones that still end up within 40 cents are drawn
+  // smoothly onto one note.
+  const FIFTH = 701.955, CATCH_T = [{ c:0, k:'n' }];
+  for (let o = 0; o <= 9600; o += 1200){ CATCH_T.push({ c:o + FIFTH, k:'f' }); if (o) CATCH_T.push({ c:o, k:'o' }); }
+  CATCH_T.sort((x, y) => x.c - y.c);
+  function catchStop(cs, Z){
+    const n = cs.length, res = cs.slice(), occ = new Map(), T = CATCH_T;
+    for (let k = 1; k < n; k++){
+      const c = cs[k]; let i = 0; while (i < T.length - 1 && T[i + 1].c <= c) i++;
+      const lo = T[i], hi = T[Math.min(T.length - 1, i + 1)], gap = Math.max(1, hi.c - lo.c);
+      const rb = 1 + (Z.r === undefined ? 0.3 : Z.r);
+      const R = t => { if (t.k === 'n') return 0; const z = Z[t.k], so = occ.get(t.c) || 0; return rb * (z * (1 - so) + Math.min(z, 40) * so); };
+      const Rl = R(lo), Rh = R(hi), tot = Rl + Rh || 1, rl = Math.min(Rl, 0.96 * gap * Rl / tot), rh = Math.min(Rh, 0.96 * gap * Rh / tot);
+      let st = 0, tg = null, best = c;
+      for (const [t, r, d] of [[lo, rl, c - lo.c], [hi, rh, hi.c - c]]){
+        if (r <= 0 || d >= r) continue;
+        const z = r / rb, b = r - z, sv = d <= z ? 1 : 1 - (d - z) / b;
+        if (sv > st){ st = sv; tg = t; best = c + (t.c - c) * sv; }
+      }
+      if (tg) occ.set(tg.c, Math.max(occ.get(tg.c) || 0, st));
+      res[k] = best;
+    }
+    for (let k = 2; k < n; k++){ if (res[k] < res[k - 1]) res[k] = res[k - 1]; const g = res[k] - res[k - 1]; if (g < 40) res[k] = res[k - 1] + Math.max(0, g * (g - 20) / 20); }
+    return res;
+  }
+  function stopCents(cs, st){ return (st && typeof st === 'object' && !Array.isArray(st)) ? catchStop(cs, st) : cs.map((c, k) => k ? tuneStage(c, st) : 0); }
   function tuneV2(set, u, mode){
     if (!(u > 0.005) || mode === 'material') return;
     const { J, i, a } = tunePlace(u, mode);
+    const cs = []; for (let k = 0; k < set.used; k++) cs.push(1200 * Math.log2(set.ratio[k]));
+    const A = stopCents(cs, J[i][0]), B = stopCents(cs, J[i + 1][0]);
     let last = 0;
     for (let k = 1; k < set.used; k++){
-      const c0 = 1200 * Math.log2(set.ratio[k]);
-      let c = (1 - a) * tuneStage(c0, J[i][0]) + a * tuneStage(c0, J[i + 1][0]);
+      let c = (1 - a) * A[k] + a * B[k];
       if (c < last) c = last;                                    // in order; two may share a note exactly
       if (c - last < 3) c = last;                                // never a hair apart (that would beat)
       last = c; set.ratio[k] = Math.pow(2, c / 1200);
@@ -855,7 +893,7 @@ function DSP(){
       // styles (p.pafStyle): bold reaches past the body's top overtone (up to an octave above it) with a narrower,
       // whistlier peak, and up to 11 dB louder at 99; halo's spotlight climbs as the note rings (up to +0.35 of the
       // range over about a second), and the layer swells in and outlasts the body (below)
-      const st = p.pafStyle || 'classic', u = p.paf;
+      const st = p.pafStyle || 'strike', u = p.paf;
       if (st === 'halo') F += 0.35 * u * (1 - Math.exp(-t / 0.6));
       if (st === 'strike') F += (1 - Math.min(1, F)) * 0.7 * u;      // strike: the spotlight leans up toward the top overtone too
       F = Math.min(1, Math.max(0, F));

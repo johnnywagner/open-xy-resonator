@@ -103,3 +103,32 @@ coordinates (struck end to end; see `rawModes`, `p.wide`).
 2. The phasor voice loop with the mallet. Profile it on the device.
 3. Type blend with the click fixes, then the crossfade slots and the Shape/Scan envelopes.
 4. The Hit-from-Type map and scatter, the knobs and readouts, the shift-menu option, and `presetDefaults`.
+
+## Updates since the hand-off (see `resonator_dsp_reference.js`)
+
+**Shimmer: Bright strike** (the chosen style; `pafStyle: 'strike'`). With Shimmer at u (0..1, above 0.005):
+- Stiffness = 0.6 + 0.4u, Color = 0.6 + 0.4u, Noise = 0.08 + 0.22u, each set at the strike (as Stiffness always is). The per-note level make-up keeps the loudness about the same.
+- The spotlight's focus leans up toward the top overtone: F += (1 − F) · 0.7u, before the clamp to 0..1.
+- Everything else is as in `CPU_PLAN.md`. Measured at 99 on a C4: +2.8 dB level and +2.5 dB brightness, against +1.4 dB and +0.2 dB for the old classic style.
+
+**Tune knob: new stops** (`tuneMode: 'clean'`; the old row is kept as `'chords'`): free · sour caught · fifths · fifths & octaves · octaves. Detents as before (smoothstep 0.18–0.82 within each segment); between stops each overtone crossfades between the two stops' positions.
+
+Each stop is a "catch" (`catchStop`):
+- **Targets:** every octave (1200k cents, k ≥ 1) and every pure fifth (701.955 + 1200k, k ≥ 0) above the note, never the note itself. The fundamental never moves.
+- **Reach:** a target has a dead zone z (cents) and reaches z·(1 + r). r = 0.3, or 0.15 on the octaves stop.
+  - Inside the dead zone an overtone sits exactly on the target.
+  - In the ramp it moves by s·(target − c), where s = 1 − (d − z)/(reach − z).
+  - Beyond the reach it is untouched.
+- **No overlap:** two neighbouring targets split the gap between them in proportion to their reaches, using at most 96% of it.
+
+| Stop | z for octaves | z for fifths | r |
+|---|---|---|---|
+| sour caught | 50 | 50 | 0.3 |
+| fifths | 50 | 250 | 0.3 |
+| fifths & octaves | 250 | 250 | 0.3 |
+| octaves | 600 | 40 | 0.15 |
+
+- **Claiming:** overtones claim from the lowest up. A target already taken with strength s reaches only z·(1 − s) + min(z, 40)·s for the next overtone. So a second overtone joins it only if it nearly sat there anyway.
+- **Tidy-up:** order is kept. A gap g < 40 cents between neighbours becomes g·(g − 20)/20, drawing them smoothly onto one note (no beating).
+- **Smoothness:** this is continuous as Type, Spread and Tune move. Sweeping Type on a ringing note at every stop gives the same high-frequency content as with Tune at 00 (no clicks), in both the phasor and lean loops.
+- **Cost:** the work is only per mode, at rebuild time: a few compares and multiplies. Nothing per sample.
