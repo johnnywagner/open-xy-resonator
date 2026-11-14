@@ -1,0 +1,159 @@
+# Resonator: portable C engine
+
+The final Resonator sound as one small C99 library: `resonator.h` + `resonator.c` (about 700 lines).
+- **No dependencies:** nothing beyond `<math.h>`.
+- **No allocation:** one `res_engine` struct of about 46 KB.
+- **Single precision**, and it compiles as C or C++.
+
+It is a port of only what the mockup actually uses with its final settings. Everything else was removed (see "What was left out" below).
+
+## Why C
+
+C99 is the one format every target can take as it is:
+- plugin frameworks: JUCE, iPlug2, DPF (VST3/AU/CLAP/LV2);
+- VCV Rack;
+- Daisy/Electrosmith, Organelle, Bela;
+- the web, through Emscripten/WebAssembly;
+- the OP-XY SDK's C++, through a fixed-point pass (notes below).
+
+The engine has no threads, no file I/O and no platform code, so each port only writes the wrapper: knobs in, notes in, audio out.
+
+## API
+
+```c
+#include "resonator.h"
+static res_engine e;                      // ~46 KB; static, global or heap
+res_init(&e, 48000.0f);                   // any sample rate; call again if it changes
+res_set(&e, RES_TYPE, 0.5f);              // controls are 0..1 (RES_MODES: 1..32)
+res_note_on(&e, 60, 0.8f);                // MIDI note 0..127, velocity 0..1 (0 = note-off)
+res_note_off(&e, 60);
+res_process(&e, out, frames);             // mono float, overwrites out[], any frame count
+res_all_off(&e);                          // silence at once (panic)
+```
+
+- **One thread.** Call everything from the audio thread, or queue the calls yourself.
+- **Events take effect at the next 64-sample block** (1.3 ms at 48 kHz). Inside a block the engine renders in fixed blocks behind a small buffer, so the sound is bit-identical whatever buffer size the host uses (tested at 1, 17, 64 and 1000).
+- **The output is mono.** Copy it to both channels for stereo.
+- **Level:** a single note peaks around -10 to -15 dBFS. A built-in limiter holds everything under -1 dBFS.
+
+## Controls
+
+| # | Control | 0 .. 1 | Default |
+|---|---|---|---|
+| 1 | Type | one body sweeping continuously: gong (0) · drum (.32) · string (.54) · bar (.76) · marimba (.90) · tine (.99) | 0.50 |
+| 2 | Bloom | tight knot · natural (.5) · bright cloud (spread and warp in one) | 0.50 |
+| 3 | Tune | free · sour caught · fifths · fifths & octaves · octaves (a detent at each of 0, .25, .5, .75, 1) | 0.50 |
+| 4 | Shimmer | a formant over the note's harmonics, plus a brighter, harder strike | 0.50 |
+| 5 | Ripple | loudness running up through the overtones, 1.5 .. 7 rounds/s, front-loaded | 0 |
+| 6 | Spin | the sound pulses, 2 .. 16 Hz, overtones out of step, front-loaded | 0 |
+| 7 | Whoop | pitch steps onto the note through fifths and octaves: below .5 from above, above .5 from below | 0.50 |
+| 8 | Scan | 0 .. .5 a spotlight held from the fundamental to the top; .5 .. 1 it sweeps down each note, faster toward 1 | 0 |
+| | Attack | 0.5 ms .. 2 s | 0 |
+| | Decay | 20 ms .. 10 s, to the sustain level | 0.75 |
+| | Sustain | level | 1.0 |
+| | Release | 20 ms .. 10 s | 0.72 |
+| | Modes | 1 .. 32 overtones per body | 4 |
+
+**How the knobs reach a ringing note:**
+- **Type, Bloom and Scan crossfade.** The note moves to the new body over 150 ms, the way the mockup's "crossfade" setting did, at any mode count.
+- **Tune and Modes retune** the ringing modes in place.
+- **Shimmer, Ripple, Spin, Whoop and the ADSR act at once.**
+
+## Hard-coded (the mockup's final settings)
+
+Everything else is fixed, with the values from the saved sound:
+
+- **Bodies:** the v2 sweep through gong, membrane, string, beam, marimba and tine. Bloom is the combined spread/warp knob. Hit isn't used: the v2 bodies don't depend on where they are struck.
+- **Strike:** Stiffness 60, Noise 8, Color 60, Damping 0 (a 12 s longest ring), Material neutral. With Shimmer on ("Bright strike"), Stiffness becomes 60 + 40u, Color 60 + 40u and Noise 8 + 22u, where u is Shimmer.
+- **Scan:**
+  - Knob 4 is Scan with its sweep envelope: an exponential curve ending at the low overtones.
+  - The spotlight stops at 24× the note.
+  - The sweep crossfades each time the focus moves 0.03.
+- **Ceiling:** 20 kHz, with **fold**. An overtone above 18 kHz drops by octaves; its level dips at each fold point so nothing jumps.
+- **Curves:** Spin and Ripple use the exponential curves.
+- **Tune:** the "clean" stops (`STOPS[]` in the code).
+- **Voices and output:**
+  - 8 voices; stealing takes the oldest, fading it over 64 samples.
+  - Output gain 0.175, the mockup's volume.
+  - Limiter: one block of look-ahead, −1 dBFS, recovering about 1 dB per 100 ms.
+
+The constants are grouped at the top of `resonator.c` (`OUT_GAIN`, `CEILING_HZ`, `XF_TIME` …) for when a port needs to change one.
+
+## What was left out
+
+The engine keeps only the code paths these settings use. Removed:
+- the seven-body and nine-body Type orders, and the v1 body models (beam/marimba/pipe/tube/string/plate/bell/bowl physics);
+- the Shape, Material, Hit and Radius systems;
+- the old Tune rows, the snap and in-key systems;
+- the wobble and boing motions;
+- the Knob 4 Strike/Sweep/Chase/Stack designs;
+- the bounce, roll and bow play modes;
+- the other Shimmer styles;
+- squeeze/fit/mute over the ceiling;
+- damp-on-key-up, the arpeggiator, links, presets;
+- the phasor loop (replaced by the lean magic-circle loop, below);
+- the 6-mode cap the mockup put on its crossfade.
+
+## Up to 32 modes
+
+The six bodies had 12 overtones each in the mockup. Modes 13–32 continue each one physically:
+- the gong's cluster keeps thinning;
+- the drum takes the next zeros of the Bessel functions;
+- the string, the next harmonics;
+- the free bar and the tine, their beam equations;
+- the marimba, its k(k+3) series.
+
+Their levels continue each body's own fall-off. Modes 1–12 are unchanged, so 4 modes sound exactly as before.
+
+The loudness holds across mode counts: within 0.3 dB from 1 to 32 modes on every body. The crossfade runs two full bodies of up to 32 modes, so it works at any count; turning Modes on a ringing note retunes it in place without a click.
+
+## How it was checked
+
+Scripts are in `tests/`; run them from that folder.
+
+- **Against the mockup** (`make_scenarios.py`, `compare.py`, `render_mockup.js`): 42 scenarios, rendered by the C engine and by the mockup's own engine (`../resonator_dsp_reference.js`). They cover every control at several settings, live knob moves and crossfades, live mode-count changes, a chord with voice stealing, the ADSR, and both 44.1 and 48 kHz.
+  - Against the mockup's lean loop: identical (0.00 dB, waveform correlation 1.000), except three cases where the C engine is intentionally different. The mockup capped its crossfade at 6 modes (a live mode change to 8). The C engine also brings new bodies in at the true amplitude (the mockup's lean loop was up to 0.4 dB off during Scan sweeps).
+  - Against the phasor loop the mockup plays by default: within 0.15 dB in 35 of 42 scenarios. The rest are Whoop with Shimmer on (up to 1 dB in some bands: the layer and the tuned overtones add with a slightly different phase), the 6-mode cap, and a chord steal (0.19 dB).
+- **Fuzzing** (`stress.c`): 18,000 random steps of notes, knobs, mode counts and buffer sizes at 22.05–192 kHz. No NaN or infinite samples; peak exactly at the limiter's 0.891. It also passes clean under AddressSanitizer and UndefinedBehaviorSanitizer.
+- **Long notes:** a held 8-voice, 32-mode chord costs less over time, not more (no denormal slowdown). The motion clocks run in double precision, so Spin and Ripple stay steady on notes held for hours.
+- **Clicks:** each control jumped end to end on ringing notes. Nothing clicks. Attack 99 → 0 during an attack restarts as a 0.5 ms attack, which is what the setting means.
+
+## Cost (desktop, one core, 48 kHz)
+
+| | 8 voices ringing | per voice |
+|---|---|---|
+| 4 modes | 0.9 % (1.2 % with Shimmer) | 0.11 % |
+| 8 modes | 1.4 % (1.8 %) | 0.17 % |
+| 16 modes | 2.3 % (2.9 %) | 0.29 % |
+| 32 modes | 3.9 % (4.6 %) | 0.49 % |
+
+Turning Type continuously while Scan sweeps adds about a third: each crossfade builds a new body, but only the per-mode weights change during the fade.
+
+## Porting notes
+
+- **Audio path.** The per-sample work is the mode loop: 2 multiplies and 3 adds per mode, plus the gain ramp. The rest runs once per block:
+  - each mode's coefficients (cached: trig only when its pitch moves);
+  - motion (one sin/pow per mode per block);
+  - the envelope's constants.
+- **Body building** (`build_body`, `slot_geometry`) uses log/exp/pow. It runs only when a note starts, a crossfade begins, or Tune/Modes move, never per sample. On a small MCU, swap `powf`/`expf`/`log2f` for table or polynomial versions there first.
+- **Shimmer** costs one divide and three table lookups per sample per voice. On an MCU, put 1/(1 + k²s²) in a table indexed by k²s².
+- **Denormals.** Enable flush-to-zero where the platform has it. The engine already stops rung-out modes and envelopes, so there is little left to flush.
+- **OP-XY (Q31):** use `../CPU_PLAN.md` for the instruction counts.
+  - The lean loop maps one to one: `x, y, e2` in Q31, `q31::multiply` for each product, `r64` and the gain ramp as now.
+  - The magic circle's x never swings wider than y (checked; the "keep it at 1/8 full scale" advice in the earlier plan was too cautious), so the state needs no extra headroom.
+  - The body-building code can stay in float, or move to tables, since it is off the per-sample path.
+- **Stereo, pitch bend or MPE** aren't part of the engine. Pitch bend would go through `note_hz()` and a retune (call `tune_voice` after changing the note's frequency).
+
+## Demo
+
+`examples/render_wav.c` renders about 29 s:
+1. the default sound, as four notes;
+2. Type and Bloom swept on ringing notes;
+3. the five Tune stops;
+4. Ripple, Spin, Whoop down and up;
+5. a Scan sweep;
+6. a 32-mode chord.
+
+```sh
+cd examples && cc -O2 -I.. render_wav.c ../resonator.c -lm -o render_wav && ./render_wav demo.wav
+```

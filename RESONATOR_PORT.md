@@ -1,3 +1,5 @@
+> **Finished engine:** `c/` holds the final sound as a lean, portable C99 library (`c/README.md`), with up to 32 modes and only the systems in use. Port from that; this file and the mockup are the history behind it.
+
 # Resonator → OP-XY: porting brief
 
 Resonator is a simplified, Collision-style modal resonator for the Teenage Engineering OP-XY, built as an Open-XY
@@ -137,6 +139,5 @@ Each stop is a "catch" (`catchStop`):
 - **Fold rule:** an overtone above B = 0.9 × 20 kHz = 18 kHz drops by octaves until it is under B. Its gain dips to 0 within 0.08 octave of each fold point.
 - **Collisions:** a moved overtone within 40 cents of another is drawn onto it.
 - **"Fold deep"** (`over: 'fold2'`) drops one octave further, landing folded overtones at about 4.5–9 kHz instead of 9–18 kHz. Choose by ear.
-- **Lean loop headroom:** keep its state at or below 1/8 of full scale, so x (up to 8× y near 20 kHz) fits in Q31.
 - **Whoop:** its raised pitch is held below 0.45·sr.
 - **Cost:** nothing per sample; one log2/pow per mode at rebuild.

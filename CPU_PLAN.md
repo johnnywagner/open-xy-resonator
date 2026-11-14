@@ -115,8 +115,8 @@ x ·= rN;  y ·= rN;  g = g_target
 ```
 
 Notes:
-- **Output is y**, the exact sine. x is the helper: its amplitude is y's divided by cos(θ/2): 1.7× at 13 kHz, 2× at 14.7 kHz, 8× at 20.3 kHz. Q31 has range to spare, so keep the state at or below 1/8 of full scale (−18 dB) and modes up to about 20 kHz fit. That costs 3 bits; the noise floor is still near −150 dB. The mockup holds Whoop-raised modes below 0.34·sr.
-- **The ceiling.** The old 11 kHz ceiling looks like a leftover from the earlier half-rate plan; it saves no CPU (modes above it still run, silent). With the state kept at or below 1/8 of full scale, the lean loop handles modes up to about 20 kHz, so the ceiling can sit anywhere up to there for no CPU. The mockup's Ceiling dropdown (11 / 14.7 kHz / off) lets you compare them. In tests the mallet's own roll-off already makes the difference small: the same level, and at most about 1 dB more top end on bright bodies played high.
+- **Output is y**, the exact sine. x is the helper, and it swings no wider than y does (x_n = A cos(phase − θ/2); checked at 100 Hz–11 kHz). So the state needs no extra headroom; ignore the earlier note about keeping it at 1/8 of full scale.
+- **The ceiling.** The old 11 kHz ceiling looks like a leftover from the earlier half-rate plan; it saves no CPU (modes above it still run, silent). The lean loop handles modes up to about 20 kHz with no extra headroom, so the ceiling can sit anywhere up to there for no CPU. The mockup's Ceiling dropdown (11 / 14.7 kHz / off) lets you compare them. In tests the mallet's own roll-off already makes the difference small: the same level, and at most about 1 dB more top end on bright bodies played high.
 - **Starting a note:** x = A·cos(θ/2), y = 0. In practice the strike's input does this.
 - **Start notes at Whoop's starting pitch.** This was a bug in the phasor path that the lean work exposed. Before the fix, the strike landed while the pole was still sliding from the plain note to Whoop's first step. That made Whoop notes about 0.7 dB quieter (sharp start) or 0.9 dB louder (flat start), with the overtones shifted by several dB. The mockup's phasor path is now fixed too, so the two agree within 0.2 dB. In the port, set the poles to the whooped pitch before the first block.
 - The crossfade stays exactly as it is: both banks run the lean loop.
@@ -164,3 +164,9 @@ The fix is to move those overtones down, not to raise the ceiling (`overTop()` i
 
 - **Collisions:** fold and squeeze draw a moved overtone within 40 cents of another onto it smoothly: a gap d becomes d(d − 20)/20.
 - **Cost:** per mode at rebuild time only: one log2 and one pow (use tables). No per-sample work.
+
+## Update: portable C engine
+
+`c/` holds the finished engine as plain C (`c/README.md`). It uses this lean loop, with two corrections found while porting:
+- **A new body brought into a ringing note** starts with x = A·cos(θ/2) and y = 0, so its level matches. The mockup's lean loop set x = A, up to 0.4 dB loud.
+- **Crossfade energy matching** measures each mode's true amplitude: A² = Re² + y², where Re = (x − y·sin(θ/2)) / cos(θ/2).
