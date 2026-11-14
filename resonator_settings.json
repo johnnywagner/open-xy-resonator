@@ -17,7 +17,8 @@
   "ceiling": "20000 Hz with over 'fold'",
   "pafStyle": "'strike' (Bright strike)",
   "tuneMode": "'clean' = free / sour caught / fifths / fifths & octaves / octaves",
-  "lean": "the mockup's toggle; the port should use the lean loop (CPU_PLAN.md)"
+  "lean": "the mockup's toggle; the port should use the lean loop (CPU_PLAN.md)",
+  "ripCurve": "'exp': rate 1.5*(7/1.5)^u rounds/s; depth d = max(1 - 10^(-30*u^0.45/20), 0.45 + 0.55u) (half for the fundamental); sharpness 1 + 5*u^0.7; level normalised by rippleMean(sharpness)"
  },
  "settings": {
   "atk": 0,
@@ -82,6 +83,7 @@
   "whoop": 0.5,
   "wide": false,
   "wideAmt": null,
-  "xfade": true
+  "xfade": true,
+  "ripCurve": "exp"
  }
 }

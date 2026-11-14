@@ -26,7 +26,7 @@ function DSP(){
   const DEFAULTS = { type:'string', typePos:1.818181818181818, morph:'blend', xfade:true, typeSmooth:false, scanPure:false, wide:false, scan:-1,
     wideAmt:null, scanDepth:null, shapeEnv:true, scanEnv:true, scanK:null, sweepEnd:'natural', sweepCurve:'slow', scanCurve:'exp', shapeWide:true,
     scanEnd:'low', velStiff:0, stiffWide:false, hitScatter:0.06, hitJ:0, hitSrc:'tuned', typeOrder:'v2', inKey:'off', liveGlide:false, snap:'off',
-    k4dyn:null, k4u:0, spinCurve:'exp', lean:false, paf:0.5, pafStyle:'strike', modeN:4, over:'fold', swMode:'bloom', tune:0.5, tuneMode:'clean',
+    k4dyn:null, k4u:0, spinCurve:'exp', ripCurve:'exp', lean:false, paf:0.5, pafStyle:'strike', modeN:4, over:'fold', swMode:'bloom', tune:0.5, tuneMode:'clean',
     whoop:0.5, spin:0, ripple:0, k4:0, k4mode:'scan', radiusFlip:false, trim:1, play:'strike', hit:0.3, damping:0, material:0, stiff:0.6, stretch:0.5,
     noise:0.08, color:0.6, modes:12, shape:0.5, vel:0.8, vol:0.35, atk:0, dec:0.75, sus:1, rel:0.72, ceiling:20000, damp:false };
 
@@ -485,7 +485,7 @@ function DSP(){
     const steps = 1 + Math.min(3, Math.floor((a - 0.04) / 0.96 * 4));       // 1..4 steps down the ladder
     return { S:WHOOP_STOPS.slice(4 - steps), D:0.11 - 0.05 * a, G:0.03, dir:u < 0.5 ? 1 : -1 };
   }
-  let spinExp = false;                                         // set from p.spinCurve each chunk (motion())
+  let spinExp = false, ripExp = false;                         // set from p.spinCurve / p.ripCurve each chunk (motion())
   function motionLevel(kind, u, k, t, n){                      // a loudness factor for mode k
     switch (kind){
       case 'spin': {
@@ -507,7 +507,11 @@ function DSP(){
         // the overtones light up one after another, round and round, an arpeggio inside the note. Turning up:
         // faster (0.8 .. 7 per second), deeper, and each flash sharper, until only one overtone sounds at a time.
         // The fundamental takes part at half depth so the note never vanishes.
-        const rate = 0.8 + 6.2 * u * u, d = (0.45 + 0.55 * u) * (k === 0 ? 0.5 : 1), sh = 1 + 5 * u * u;
+        // exponential (p.ripCurve 'exp'): front-loaded like Spin's, so it is busy from the first steps: the rate
+        // even in octaves from 1.5 to 7 rounds a second, the depth 30 dB x u^0.45 (8 dB by 05, 15 by 20, 26 by 75; 45 at 99),
+        // and the flashes sharpen early (sharpness 1 + 5 u^0.7)
+        const rate = ripExp ? rippleRate(u) : 0.8 + 6.2 * u * u, sh = ripExp ? 1 + 5 * Math.pow(u, 0.7) : 1 + 5 * u * u;
+        const d = (ripExp ? Math.max(1 - Math.pow(10, -30 * Math.pow(u, 0.45) / 20), 0.45 + 0.55 * u) : 0.45 + 0.55 * u) * (k === 0 ? 0.5 : 1);   // exp keeps the old top: 99 still empties each overtone between flashes
         const w = Math.pow(0.5 + 0.5 * Math.cos(2 * Math.PI * (rate * t - k / Math.max(2, n))), sh);
         const mean = rippleMean(sh);
         return ((1 - d) + d * w) / ((1 - d) + d * mean);
@@ -516,6 +520,7 @@ function DSP(){
     return 1;
   }
   const PITCH_MOTION = { wobble:1, boing:1, whoop:1 };
+  function rippleRate(u){ return ripExp ? 1.5 * Math.pow(7 / 1.5, u) : 0.8 + 6.2 * u * u; }
   // the average of ((1 + cos)/2)^s over a cycle, so Ripple keeps the level whatever its sharpness
   function rippleMean(s){ let m = 0; for (let i = 0; i < 64; i++) m += Math.pow(0.5 + 0.5 * Math.cos(2 * Math.PI * i / 64), s); return m / 64; }
   // where the knob is in the row: stop i, a = 0..1 toward stop i+1, with a detent at each stop
@@ -940,7 +945,7 @@ function DSP(){
       let top = 1, n = 0;
       for (let k = 0; k < NS; k++){ const q = v.act * NS + k; if (v.rr[q] && v.g[q]){ top = Math.max(top, v.f[q] / (440 * Math.pow(2, (v.note - 69) / 12))); n++; } }
       let F = p.k4dyn ? spotFocus(p.k4dyn, p.k4u, t)[0] : p.scan >= 0 ? p.scan : 0.5;
-      if (p.ripple > 0.005){ const u = p.ripple; F += 0.4 * u * Math.sin(2 * Math.PI * (0.8 + 6.2 * u * u) * t); }
+      if (p.ripple > 0.005){ ripExp = p.ripCurve === 'exp'; const u = p.ripple; F += 0.4 * (ripExp ? Math.pow(u, 0.45) : u) * Math.sin(2 * Math.PI * rippleRate(u) * t); }
       // styles (p.pafStyle): bold reaches past the body's top overtone (up to an octave above it) with a narrower,
       // whistlier peak, and up to 11 dB louder at 99; halo's spotlight climbs as the note rings (up to +0.35 of the
       // range over about a second), and the layer swells in and outlasts the body (below)
@@ -970,7 +975,7 @@ function DSP(){
     // every mode's pole; Spin and Ripple set every mode's output gain (their effects multiply).
     motion(){
       const p = this.p;
-      spinExp = p.spinCurve === 'exp';
+      spinExp = p.spinCurve === 'exp'; ripExp = p.ripCurve === 'exp';
       const v2 = p.typeOrder === 'v2', dyn = p.k4dyn;
       const wh = v2 && !!whoopLadder(p.whoop), sp = v2 && p.spin > 0.005, rp = v2 && p.ripple > 0.005;
       if (!wh && !sp && !rp && !dyn) return;
