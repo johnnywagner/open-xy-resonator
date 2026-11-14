@@ -575,7 +575,7 @@ void res_init(res_engine *e, float sample_rate){
     sin_init(); ct_init();
     e->sr = sample_rate;
     e->knob[RES_TYPE] = 0.5f; e->knob[RES_BLOOM] = 0.5f; e->knob[RES_TUNE] = 0.5f; e->knob[RES_SHIMMER] = 0.5f;
-    e->knob[RES_RIPPLE] = 0.0f; e->knob[RES_SPIN] = 0.0f; e->knob[RES_WHOOP] = 0.5f; e->knob[RES_SCAN] = 0.0f;
+    e->knob[RES_RIPPLE] = 0.0f; e->knob[RES_SPIN] = 0.0f; e->knob[RES_WHOOP] = 0.5f; e->knob[RES_SCAN] = 0.5f;
     e->knob[RES_ATTACK] = 0.0f; e->knob[RES_DECAY] = 0.75f; e->knob[RES_SUSTAIN] = 1.0f; e->knob[RES_RELEASE] = 0.72f;
     e->knob[RES_MODES] = 4.0f;
     e->seed = 1234567u; e->lg = 1.0f; e->opos = RES_BLOCK;

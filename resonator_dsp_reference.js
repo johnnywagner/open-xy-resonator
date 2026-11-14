@@ -27,7 +27,7 @@ function DSP(){
     wideAmt:null, scanDepth:null, shapeEnv:true, scanEnv:true, scanK:null, sweepEnd:'natural', sweepCurve:'slow', scanCurve:'exp', shapeWide:true,
     scanEnd:'low', velStiff:0, stiffWide:false, hitScatter:0.06, hitJ:0, hitSrc:'tuned', typeOrder:'v2', inKey:'off', liveGlide:false, snap:'off',
     k4dyn:null, k4u:0, spinCurve:'exp', ripCurve:'exp', lean:false, paf:0.5, pafStyle:'strike', modeN:4, over:'fold', swMode:'bloom', tune:0.5, tuneMode:'clean',
-    whoop:0.5, spin:0, ripple:0, k4:0, k4mode:'scan', radiusFlip:false, trim:1, play:'strike', hit:0.3, damping:0, material:0, stiff:0.6, stretch:0.5,
+    whoop:0.5, spin:0, ripple:0, k4:0.5, k4mode:'scan', radiusFlip:false, trim:1, play:'strike', hit:0.3, damping:0, material:0, stiff:0.6, stretch:0.5,
     noise:0.08, color:0.6, modes:12, shape:0.5, vel:0.8, vol:0.35, atk:0, dec:0.75, sus:1, rel:0.72, ceiling:20000, damp:false };
 
   const TYPES = ['membrane', 'string', 'tube', 'plate', 'pipe', 'beam', 'marimba'];   // by measured similarity; Bar and Marimba at the top, for the shine

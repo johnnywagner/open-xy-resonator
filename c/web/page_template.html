@@ -114,7 +114,7 @@ const MAIN = [
   { id:'spin', p:5, label:'Spin', def:0, hint:v => v < 0.006 ? 'off' : (2 * Math.pow(8, v)).toFixed(1) + ' Hz · ' + (26 * Math.pow(v, 0.45)).toFixed(0) + ' dB' },
   { id:'whoop', p:6, label:'Whoop', def:0.5, hint:v => { const a = Math.abs(v - 0.5) * 2; if (a < 0.04) return 'off'; const s = 1 + Math.min(3, Math.floor((a - 0.04) / 0.96 * 4));
       return (v < 0.5 ? 'from above, ' : 'from below, ') + s + (s > 1 ? ' steps' : ' step'); } },
-  { id:'scan', p:7, label:'Scan', def:0, hint:v => { const u = Math.min(99, v * 100); return u <= 50 ? 'held ' + Math.round(u * 2) + '% up' : 'sweeps down · ' + fmtT(2 * Math.pow(0.0075, (u - 50) / 49) * 4.6); } },
+  { id:'scan', p:7, label:'Scan', def:0.5, hint:v => { const u = Math.min(99, v * 100); return u <= 50 ? 'held ' + Math.round(u * 2) + '% up' : 'sweeps down · ' + fmtT(2 * Math.pow(0.0075, (u - 50) / 49) * 4.6); } },
 ];
 const AMP = [
   { id:'attack', p:8, label:'Attack', def:0, hint:v => fmtT(0.0005 * Math.pow(4000, v)) },
@@ -123,8 +123,8 @@ const AMP = [
   { id:'release', p:11, label:'Release', def:0.72, hint:v => fmtT(0.02 * Math.pow(500, v)) },
 ];
 const K = {}; for (const c of MAIN.concat(AMP)) K[c.id] = c.def; K.modes = 4;
-try { const s = JSON.parse(localStorage.getItem('res-cweb') || 'null'); if (s) Object.assign(K, s); } catch (e) {}
-const save = () => { try { localStorage.setItem('res-cweb', JSON.stringify(K)); } catch (e) {} };
+try { const s = JSON.parse(localStorage.getItem('res-cweb2') || 'null'); if (s) Object.assign(K, s); } catch (e) {}
+const save = () => { try { localStorage.setItem('res-cweb2', JSON.stringify(K)); } catch (e) {} };
 
 let node = null, ctx = null;
 function send(m){ if (node) node.port.postMessage(m); }

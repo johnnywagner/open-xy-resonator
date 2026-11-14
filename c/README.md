@@ -47,7 +47,7 @@ res_all_off(&e);                          // silence at once (panic)
 | 5 | Ripple | loudness running up through the overtones, 1.5 .. 7 rounds/s, front-loaded | 0 |
 | 6 | Spin | the sound pulses, 2 .. 16 Hz, overtones out of step, front-loaded | 0 |
 | 7 | Whoop | pitch steps onto the note through fifths and octaves: below .5 from above, above .5 from below | 0.50 |
-| 8 | Scan | 0 .. .5 a spotlight held from the fundamental to the top; .5 .. 1 it sweeps down each note, faster toward 1 | 0 |
+| 8 | Scan | 0 .. .5 a spotlight held from the fundamental to the top; .5 .. 1 it sweeps down each note, faster toward 1 | 0.50 |
 | | Attack | 0.5 ms .. 2 s | 0 |
 | | Decay | 20 ms .. 10 s, to the sustain level | 0.75 |
 | | Sustain | level | 1.0 |
