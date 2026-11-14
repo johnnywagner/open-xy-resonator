@@ -112,7 +112,7 @@
 <div class="wrap">
   <header>
     <h1>Resonator</h1>
-    <span class="sub">mallet → modal resonator · a float sketch of the OP-XY engine · build 11-13 h</span>
+    <span class="sub">mallet → modal resonator · a float sketch of the OP-XY engine · build 11-13 i</span>
   </header>
 
 
@@ -1375,8 +1375,8 @@ const PAGES = [
     { id:'shape', label:() => P.typeOrder === 'v2' ? 'Warp' : 'Shape', hide:() => P.typeOrder === 'v2' && P.swMode && P.swMode !== 'off', hint:v => P.typeOrder === 'v2' ? warpHint(v) : shapeHint(v) },
     { id:'tune', label:'Tune', v2:true, hint:tuneHint },
     { id:'paf', label:'Shimmer', hint:v => v < 0.006 ? 'off · PAF formant layer' : ({ classic:'PAF layer', strike:'PAF layer + bright strike', bold:'bold PAF + bright strike', halo:'PAF halo' }[P.pafStyle || 'strike']) + ' ' + Math.round(v * 100) + '% · steered by Knob 4, Ripple, Spin' },
-    { id:'spin', label:'Spin', v2:true, hint:v => motionHint('spin', v) },
     { id:'ripple', label:'Ripple', v2:true, hint:v => motionHint('ripple', v) },
+    { id:'spin', label:'Spin', v2:true, hint:v => motionHint('spin', v) },
     { id:'whoop', label:'Whoop', v2:true, hint:v => motionHint('whoop', v) },
     { id:'k4', label:() => K4NAME[P.k4mode], hint:k4Hint },
     { id:'hit', label:'Hit', hint:v => (AIR() ? 'along the column · ' : '') + (v < 0.06 ? 'at the near end · bright' : v > 0.94 ? 'at the far end · bright' : Math.abs(v - 0.5) < 0.05 ? 'at the middle · dark' : Math.round(v * 100) + '% along') },
