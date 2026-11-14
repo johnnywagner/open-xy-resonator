@@ -111,9 +111,9 @@ The loudness holds across mode counts: within 0.3 dB from 1 to 32 modes on every
 
 Scripts are in `tests/`; run them from that folder.
 
-- **Against the mockup** (`make_scenarios.py`, `compare.py`, `render_mockup.js`): 42 scenarios, rendered by the C engine and by the mockup's own engine (`../resonator_dsp_reference.js`). They cover every control at several settings, live knob moves and crossfades, live mode-count changes, a chord with voice stealing, the ADSR, and both 44.1 and 48 kHz.
+- **Against the mockup** (`make_scenarios.py`, `compare.py`, `render_mockup.js`): 39 scenarios, rendered by the C engine and by the mockup's own engine (`../resonator_dsp_reference.js`). They cover every control at several settings, live knob moves and crossfades, live mode-count changes, a chord with voice stealing, the ADSR, and both 44.1 and 48 kHz.
   - Against the mockup's lean loop: identical (0.00 dB, waveform correlation 1.000), except three cases where the C engine is intentionally different. The mockup capped its crossfade at 6 modes (a live mode change to 8). The C engine also brings new bodies in at the true amplitude (the mockup's lean loop was up to 0.4 dB off during Scan sweeps).
-  - Against the phasor loop the mockup plays by default: within 0.15 dB in 35 of 42 scenarios. The rest are Whoop with Shimmer on (up to 1 dB in some bands: the layer and the tuned overtones add with a slightly different phase), the 6-mode cap, and a chord steal (0.19 dB).
+  - Against the phasor loop the mockup plays by default: within 0.15 dB in 35 of 39 scenarios. The rest are Whoop with Shimmer on (up to 1 dB in some bands: the layer and the tuned overtones add with a slightly different phase), the 6-mode cap, and a chord steal (0.19 dB).
 - **Fuzzing** (`stress.c`): 18,000 random steps of notes, knobs, mode counts and buffer sizes at 22.05–192 kHz. No NaN or infinite samples; peak exactly at the limiter's 0.891. It also passes clean under AddressSanitizer and UndefinedBehaviorSanitizer.
 - **Long notes:** a held 8-voice, 32-mode chord costs less over time, not more (no denormal slowdown). The motion clocks run in double precision, so Spin and Ripple stay steady on notes held for hours.
 - **Clicks:** each control jumped end to end on ringing notes. Nothing clicks. Attack 99 → 0 during an attack restarts as a 0.5 ms attack, which is what the setting means.
