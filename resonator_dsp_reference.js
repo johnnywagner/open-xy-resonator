@@ -22,9 +22,13 @@ function DSP(){
     [8.6537,0],[8.7715,5],[9.7610,3],[9.9361,6],[10.1735,1],[11.0647,4],[11.0864,7],[11.6198,2],
     [11.7915,0],[12.2251,8],[12.3386,5],[13.0152,3],[13.3237,1],[13.3543,9],[13.5893,6],[14.3725,4]];
 
-  const DEFAULTS = { type:'beam', typePos:5, morph:'blend', xfade:true, typeSmooth:false, scanPure:false, wide:true, scan:-1, wideAmt:null, scanDepth:null, shapeEnv:false, scanEnv:false, scanK:null, sweepEnd:'zero', sweepCurve:'exp', scanCurve:'exp', shapeWide:false, scanEnd:'zero', velStiff:0, stiffWide:false, hitScatter:0, hitJ:0, hitSrc:'knob', typeOrder:'similar', inKey:'off', liveGlide:false, snap:'off', k4dyn:null, k4u:0, spinCurve:'lin', lean:false, paf:0, pafStyle:'strike', modeN:4, over:'fold', swMode:'off', tune:0, tuneMode:'clean', whoop:0.5, spin:0, ripple:0, k4:0, k4mode:'off', radiusFlip:false, trim:1, play:'strike', hit:0.3, damping:0, material:0, stiff:0.6,
-    stretch:0.5, noise:0.08, color:0.6, modes:12, shape:0.5, vel:0.8, vol:0.6,
-    atk:0, dec:0.91, sus:0.32, rel:1, ceiling:20000, damp:false };
+  // the defaults: the saved sound of 2026-11-13 (Type, Bloom, Tune, Shimmer and the rest), so Reset comes back here
+  const DEFAULTS = { type:'string', typePos:1.818181818181818, morph:'blend', xfade:true, typeSmooth:false, scanPure:false, wide:false, scan:-1,
+    wideAmt:null, scanDepth:null, shapeEnv:true, scanEnv:true, scanK:null, sweepEnd:'natural', sweepCurve:'slow', scanCurve:'exp', shapeWide:true,
+    scanEnd:'low', velStiff:0, stiffWide:false, hitScatter:0.06, hitJ:0, hitSrc:'tuned', typeOrder:'v2', inKey:'off', liveGlide:false, snap:'off',
+    k4dyn:null, k4u:0, spinCurve:'exp', lean:false, paf:0.5, pafStyle:'strike', modeN:4, over:'fold', swMode:'bloom', tune:0.5, tuneMode:'clean',
+    whoop:0.5, spin:0, ripple:0, k4:0, k4mode:'scan', radiusFlip:false, trim:1, play:'strike', hit:0.3, damping:0, material:0, stiff:0.6, stretch:0.5,
+    noise:0.08, color:0.6, modes:12, shape:0.5, vel:0.8, vol:0.35, atk:0, dec:0.75, sus:1, rel:0.72, ceiling:20000, damp:false };
 
   const TYPES = ['membrane', 'string', 'tube', 'plate', 'pipe', 'beam', 'marimba'];   // by measured similarity; Bar and Marimba at the top, for the shine
   // p.typeOrder 'discord': most discordant (furthest from a harmonic series, roughest) to least, as measured

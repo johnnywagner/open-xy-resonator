@@ -112,7 +112,7 @@
 <div class="wrap">
   <header>
     <h1>Resonator</h1>
-    <span class="sub">mallet → modal resonator · a float sketch of the OP-XY engine</span>
+    <span class="sub">mallet → modal resonator · a float sketch of the OP-XY engine · build 11-13 g</span>
   </header>
 
 
@@ -151,7 +151,6 @@
     <label>Shape sweep curve <select id="swcur"><option value="exp">fast, then slow</option><option value="lin">straight</option><option value="slow">slow, then fast</option></select></label>
     <label>Type bodies <select id="tset"><option value="similar">7</option><option value="all">9 (+ Bell, Bowl)</option><option value="v2">v2: one sweep, 4 bodies · Spread · Warp</option></select></label>
     <label><input type="checkbox" id="lean"> OP-XY lean mode loop (magic circle, block-rate)</label>
-    <label>Over the ceiling <select id="over"><option value="mute">mute (as before)</option><option value="fold">fold down by octaves (just under the ceiling)</option><option value="fold2">fold deep (one octave further down)</option><option value="squeeze">squeeze under the ceiling</option><option value="fit">fit: narrow the body for high keys</option></select></label>
     <label>Tune stops <select id="tuneMode"><option value="clean">free · sour caught · fifths · fifths &amp; octaves · octaves</option><option value="chords">old: … semitones · chord tones · fifths &amp; octaves</option></select></label>
     <label>Shimmer style <select id="pafStyle"><option value="classic">classic (as before)</option><option value="strike">+ bright strike (Stiffness, Color, Noise)</option><option value="bold">bold: louder, sharper, higher, + bright strike</option><option value="halo">halo: swells in, outlasts the body, rising</option></select></label>
     <label>Modes (CPU budget) <select id="modeN"><option value="4">4 (today)</option><option value="6">6</option><option value="8">8</option></select></label>
@@ -160,6 +159,7 @@
     <label><input type="checkbox" id="tsmooth"> Smooth Type (half the modes per body, always)</label>
     <label><input type="checkbox" id="glide"> Type glides overtones (instead of crossfading bodies)</label>
     <label>Ceiling <select id="ceiling"><option value="11025">11 kHz (as before)</option><option value="14700">14.7 kHz</option><option value="20000">20 kHz (the port: full range)</option><option value="off">off (~20 kHz, mockup only)</option></select></label>
+    <label>Over the ceiling <select id="over"><option value="mute">mute (as before)</option><option value="fold">fold down by octaves (just under the ceiling)</option><option value="fold2">fold deep (one octave further down)</option><option value="squeeze">squeeze under the ceiling</option><option value="fit">fit: narrow the body for high keys</option></select></label>
     <label>Hit <select id="hitsrc"><option value="knob">fixed (the Hit knob)</option><option value="tuned">follows Type: tuned</option><option value="sections">follows Type: sections</option></select></label>
     <label>Hit scatter <select id="hitsc"><option value="0">off</option><option value="0.03">± 3</option><option value="0.06">± 6</option><option value="0.1">± 10</option></select></label>
     <label hidden><input type="checkbox" id="stwide"> Wider Stiffness range (soft end to 12 ms)</label>
@@ -238,9 +238,13 @@ function DSP(){
     [8.6537,0],[8.7715,5],[9.7610,3],[9.9361,6],[10.1735,1],[11.0647,4],[11.0864,7],[11.6198,2],
     [11.7915,0],[12.2251,8],[12.3386,5],[13.0152,3],[13.3237,1],[13.3543,9],[13.5893,6],[14.3725,4]];
 
-  const DEFAULTS = { type:'beam', typePos:5, morph:'blend', xfade:true, typeSmooth:false, scanPure:false, wide:true, scan:-1, wideAmt:null, scanDepth:null, shapeEnv:false, scanEnv:false, scanK:null, sweepEnd:'zero', sweepCurve:'exp', scanCurve:'exp', shapeWide:false, scanEnd:'zero', velStiff:0, stiffWide:false, hitScatter:0, hitJ:0, hitSrc:'knob', typeOrder:'similar', inKey:'off', liveGlide:false, snap:'off', k4dyn:null, k4u:0, spinCurve:'lin', lean:false, paf:0, pafStyle:'strike', modeN:4, over:'fold', swMode:'off', tune:0, tuneMode:'clean', whoop:0.5, spin:0, ripple:0, k4:0, k4mode:'off', radiusFlip:false, trim:1, play:'strike', hit:0.3, damping:0, material:0, stiff:0.6,
-    stretch:0.5, noise:0.08, color:0.6, modes:12, shape:0.5, vel:0.8, vol:0.6,
-    atk:0, dec:0.91, sus:0.32, rel:1, ceiling:20000, damp:false };
+  // the defaults: the saved sound of 2026-11-13 (Type, Bloom, Tune, Shimmer and the rest), so Reset comes back here
+  const DEFAULTS = { type:'string', typePos:1.818181818181818, morph:'blend', xfade:true, typeSmooth:false, scanPure:false, wide:false, scan:-1,
+    wideAmt:null, scanDepth:null, shapeEnv:true, scanEnv:true, scanK:null, sweepEnd:'natural', sweepCurve:'slow', scanCurve:'exp', shapeWide:true,
+    scanEnd:'low', velStiff:0, stiffWide:false, hitScatter:0.06, hitJ:0, hitSrc:'tuned', typeOrder:'v2', inKey:'off', liveGlide:false, snap:'off',
+    k4dyn:null, k4u:0, spinCurve:'exp', lean:false, paf:0.5, pafStyle:'strike', modeN:4, over:'fold', swMode:'bloom', tune:0.5, tuneMode:'clean',
+    whoop:0.5, spin:0, ripple:0, k4:0, k4mode:'scan', radiusFlip:false, trim:1, play:'strike', hit:0.3, damping:0, material:0, stiff:0.6, stretch:0.5,
+    noise:0.08, color:0.6, modes:12, shape:0.5, vel:0.8, vol:0.35, atk:0, dec:0.75, sus:1, rel:0.72, ceiling:20000, damp:false };
 
   const TYPES = ['membrane', 'string', 'tube', 'plate', 'pipe', 'beam', 'marimba'];   // by measured similarity; Bar and Marimba at the top, for the shine
   // p.typeOrder 'discord': most discordant (furthest from a harmonic series, roughest) to least, as measured
@@ -1370,10 +1374,10 @@ const PAGES = [
     { id:'stretch', label:() => P.typeOrder === 'v2' ? (SW_NAME[P.swMode] || 'Spread') : 'Stretch', hint:v => P.typeOrder === 'v2' ? (P.swMode && P.swMode !== 'off' ? comboHint(v) : spreadHint(v)) : 'upper overtones ^' + Math.pow(2, 2 * v - 1).toFixed(2) + (v < 0.48 ? ' · squeezed' : v > 0.52 ? ' · spread' : ' · natural') },
     { id:'shape', label:() => P.typeOrder === 'v2' ? 'Warp' : 'Shape', hide:() => P.typeOrder === 'v2' && P.swMode && P.swMode !== 'off', hint:v => P.typeOrder === 'v2' ? warpHint(v) : shapeHint(v) },
     { id:'tune', label:'Tune', v2:true, hint:tuneHint },
-    { id:'whoop', label:'Whoop', v2:true, hint:v => motionHint('whoop', v) },
+    { id:'paf', label:'Shimmer', hint:v => v < 0.006 ? 'off · PAF formant layer' : ({ classic:'PAF layer', strike:'PAF layer + bright strike', bold:'bold PAF + bright strike', halo:'PAF halo' }[P.pafStyle || 'strike']) + ' ' + Math.round(v * 100) + '% · steered by Knob 4, Ripple, Spin' },
     { id:'spin', label:'Spin', v2:true, hint:v => motionHint('spin', v) },
     { id:'ripple', label:'Ripple', v2:true, hint:v => motionHint('ripple', v) },
-    { id:'paf', label:'Shimmer', hint:v => v < 0.006 ? 'off · PAF formant layer' : ({ classic:'PAF layer', strike:'PAF layer + bright strike', bold:'bold PAF + bright strike', halo:'PAF halo' }[P.pafStyle || 'strike']) + ' ' + Math.round(v * 100) + '% · steered by Knob 4, Ripple, Spin' },
+    { id:'whoop', label:'Whoop', v2:true, hint:v => motionHint('whoop', v) },
     { id:'k4', label:() => K4NAME[P.k4mode], hint:k4Hint },
     { id:'hit', label:'Hit', hint:v => (AIR() ? 'along the column · ' : '') + (v < 0.06 ? 'at the near end · bright' : v > 0.94 ? 'at the far end · bright' : Math.abs(v - 0.5) < 0.05 ? 'at the middle · dark' : Math.round(v * 100) + '% along') },
     { id:'vel', label:'Velocity' } ]},
@@ -1817,7 +1821,7 @@ document.getElementById('reset').onclick = e => {
   clearTimeout(resetArm); resetArm = null; b.classList.remove('arm'); b.textContent = 'Reset';
   const ids = PAGES[0].knobs.map(k => typeof k.id === 'function' ? null : k.id).filter(Boolean).concat(['shape', 'atk', 'dec', 'sus', 'rel', 'type']);
   for (const id of ids) P[id] = lib.DEFAULTS[id];
-  P.typePos = TT().indexOf(lib.DEFAULTS.type);
+  P.typePos = P.typeOrder === lib.DEFAULTS.typeOrder ? lib.DEFAULTS.typePos : TT().indexOf(lib.DEFAULTS.type);
   P.tune = lib.DEFAULTS.tune;                  // the default body, wherever it sits in this list
   LINKS.forEach(L => Object.assign(L, { leader:'', follower:'', lo:0, hi:0.99 }));
   document.getElementById('preset').value = '';
