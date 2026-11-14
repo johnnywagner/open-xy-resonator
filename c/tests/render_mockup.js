@@ -3,7 +3,7 @@ const fs=require('fs'); const lib=require('../../resonator_dsp_reference.js')();
 const [,, file, outp]=process.argv; const L=fs.readFileSync(file,'utf8').trim().split('\n');
 const [, sr, , len]=L[0].split(/\s+/).map((x,i)=>i%2?+x:x);
 const TYPE_AT=[0,0.32,0.54,0.76,0.90,0.99];
-const K={type:0.5,bloom:0.5,tune:0.5,shimmer:0.5,ripple:0,spin:0,whoop:0.5,scan:0,attack:0,decay:0.75,sustain:1,release:0.72,modes:4};
+const K={type:0.5,bloom:0.5,tune:0.5,shimmer:0.5,ripple:0,spin:0,whoop:0.5,scan:0.5,attack:0,decay:0.75,sustain:1,release:0.72,modes:4};
 function eff(){
   const s=K.type; let i=0; while(i<4 && s>TYPE_AT[i+1]) i++; const typePos=Math.min(5,i+(s-TYPE_AT[i])/(TYPE_AT[i+1]-TYPE_AT[i]));
   const u=K.shimmer, k4=K.scan;
