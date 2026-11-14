@@ -35,6 +35,7 @@ typedef enum {
     RES_SUSTAIN,    /* level                                                                     default 1.00 */
     RES_RELEASE,    /* 20 ms .. 10 s                                                             default 0.72 */
     RES_MODES,      /* mode count 1..32 (an integer; the cost scales with it)                    default 4    */
+    RES_ROOT,       /* the root (the body's fundamental) level: 0 off .. 1 as designed (the reference) default 1.00 */
     RES_NUM_PARAMS
 } res_param;
 
@@ -87,6 +88,7 @@ typedef struct {
     res_slot sl[2];
     /* shimmer layer */
     float lT, lE, lA, lu, lgate; double pph;
+    float lc, lcp, lk2; int lcset;   /* the formant's centre as it glides (log2), where the carriers' mix ended, last block's k^2 */
 } res_voice;
 
 typedef struct {
@@ -96,6 +98,7 @@ typedef struct {
     /* derived from the knobs */
     float typePos, stretch, tune, paf, ripple, spin, whoop, scanK, scan, stiff, noise, color;
     int   modes;
+    float root;                   /* RES_ROOT as a gain (knob squared) */
     res_voice v[RES_VOICES];
     int   age, sid;
     unsigned int seed;

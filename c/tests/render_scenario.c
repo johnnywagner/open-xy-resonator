@@ -3,7 +3,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-static const char *NAMES[RES_NUM_PARAMS] = { "type","bloom","tune","shimmer","ripple","spin","whoop","scan","attack","decay","sustain","release","modes" };
+static const char *NAMES[RES_NUM_PARAMS] = { "type","bloom","tune","shimmer","ripple","spin","whoop","scan","attack","decay","sustain","release","modes","root" };
 typedef struct { long t; char cmd[8]; char a[16]; float b; } ev;
 int main(int argc, char **argv){
     FILE *f = fopen(argv[1], "r"); float sr; long len; if (fscanf(f, "sr %f len %ld\n", &sr, &len) != 2) return 1;

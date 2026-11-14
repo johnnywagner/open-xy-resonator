@@ -255,6 +255,7 @@ static void derive(res_engine *e){
     e->scanK = clampf(K[RES_SCAN], 0.0f, 1.0f);
     e->scan = e->scanK <= 0.5f ? e->scanK / 0.5f : 1.0f;          /* where a note's spotlight starts */
     int m = (int)lrintf(K[RES_MODES]); e->modes = m < 1 ? 1 : m > M ? M : m;
+    { const float r = clampf(K[RES_ROOT], 0.0f, 1.0f); e->root = r * r; }   /* squared: an even fade by ear; 1 is exactly as designed */
     /* Shimmer's bright strike: a harder mallet, brighter and stronger strike noise */
     if (e->paf > 0.005f){ e->stiff = 0.6f + 0.4f * e->paf; e->color = 0.6f + 0.4f * e->paf; e->noise = 0.08f + 0.22f * e->paf; }
     else { e->stiff = 0.6f; e->color = 0.6f; e->noise = 0.08f; }
@@ -317,17 +318,17 @@ static void tune_voice(res_engine *e, res_voice *v){
         res_slot *sd = &v->sl[slot];
         const float w = !sd->has ? 0.0f : !v->xing ? (slot == v->act ? 1.0f : 0.0f)
                       : slot == v->act ? cosf(v->xf * PI_F / 2.0f) : sinf(v->xf * PI_F / 2.0f);
-        if (!sd->has || w == 0.0f){                    /* an idle slot: silent and at rest */
-            memset(sd->b, 0, sizeof sd->b); memset(sd->tog, 0, sizeof sd->tog); memset(sd->og, 0, sizeof sd->og);
-            memset(sd->g, 0, sizeof sd->g); memset(sd->x, 0, sizeof sd->x); memset(sd->y, 0, sizeof sd->y);
-            memset(sd->rr, 0, sizeof sd->rr); memset(sd->ftg, 0, sizeof sd->ftg);
-            sd->bt = -1; sd->top = 0; sd->geo = 0;
+        if (!sd->has || w == 0.0f){                    /* an idle slot: its gains go to 0 over the next block (the end of a
+                                                          crossfade fades its last trace out), then the mode loop stops it */
+            memset(sd->b, 0, sizeof sd->b); memset(sd->tog, 0, sizeof sd->tog);
+            memset(sd->g, 0, sizeof sd->g); memset(sd->rr, 0, sizeof sd->rr); memset(sd->ftg, 0, sizeof sd->ftg);
+            sd->bt = -1; sd->geo = 0;
             continue;
         }
         int fresh = 0, inject = 0;
         if (sd->bt != sd->id){                         /* this slot now holds another body */
             sd->bt = sd->id; fresh = 1;
-            memset(sd->x, 0, sizeof sd->x); memset(sd->y, 0, sizeof sd->y);
+            memset(sd->x, 0, sizeof sd->x); memset(sd->y, 0, sizeof sd->y); memset(sd->og, 0, sizeof sd->og); sd->top = 0;
             if (v->t > 0 && v->pI >= v->pN){ inject = 1; sd->fin = FIN; }   /* a ringing note: as if struck with the rest */
             else sd->fin = 0;
         }
@@ -336,13 +337,13 @@ static void tune_voice(res_engine *e, res_voice *v){
         const int used = s->used, oldtop = sd->top;
         for (int k = used; k < M; k++){ sd->tog[k] = 0.0f; sd->g[k] = 0.0f; sd->ftg[k] = 0.0f; }
         for (int k = 0; k < used; k++){
-            const float og = w * sd->gw[k];
+            const float ogn = w * sd->gw[k], og = k == 0 ? ogn * e->root : ogn;   /* Root: the fundamental's level (only what is heard) */
             sd->tth[k] = sd->tb[k];                    /* Whoop (motion) re-aims it each block */
             if (k == 0 && slot == v->act) v->lT = sd->ring[0];
-            sd->ogu[k] = sd->gw[k];
+            sd->ogu[k] = k == 0 ? sd->gw[k] * e->root : sd->gw[k];
             sd->ftg[k] = og;
             sd->tog[k] = sd->fin > 0 ? og * (1.0f - (float)sd->fin / FIN) : og;
-            sd->g[k] = s->gain[k] * og;
+            sd->g[k] = s->gain[k] * ogn;                 /* the level make-up ignores Root, so the overtones stay put */
             if (fresh || k >= oldtop) set_angle(sd, k, sd->tth[k]);   /* a new body, or a mode just brought into use */
             if (inject){                               /* the strike, through the mallet, decayed for the time since */
                 const float A = sd->b[k] * v->amp * mallet(sd->f[k], v->tc) * expf(-6.9078f * (float)fmin((double)v->t / e->sr, 1e4) / sd->ring[k]);
@@ -393,6 +394,7 @@ static void start_voice(res_engine *e, res_voice *v, int note, float vel){
     v->nA = boost * e->noise * vel * 0.25f; v->nD = expf(-1.0f / (sr * (0.003f + tc * 3.0f)));
     v->nC = 1.0f - expf(-TWO_PI * (400.0f * powf(45.0f, e->color)) / sr); v->nLp = 0.0f;
     v->lE = 1.0f; v->lA = 0.0f; v->pph = 0.0; v->lu = e->paf; v->lgate = e->paf > 0.005f ? 1.0f : 0.0f;
+    v->lcset = 0; v->lk2 = 0.0f;
 }
 
 /* ---------------------------------------------------------------------------------------------------- */
@@ -457,6 +459,15 @@ static void motion(res_engine *e){
     }
 }
 
+/* how much of the layer's carrier pair (harmonics n, n+1 mixed by fr) lands on the fundamental, for k^2 */
+static float shimmer_h1(float kk2, int n, float fr){
+    const float q = 0.5f * kk2;
+    if (q < 1e-6f) return n == 1 ? 1.0f - fr : 0.0f;
+    const float sq = sqrtf(1.0f + 2.0f * q), C = 1.0f / sq, rho = (1.0f + q - sq) / q;
+    const float a = C * (powf(rho, (float)(n - 1)) + powf(rho, (float)(n + 1)));
+    const float b = C * (powf(rho, (float)n) + powf(rho, (float)(n + 2)));
+    return (1.0f - fr) * a + fr * b;
+}
 /* the Shimmer layer: a phase-aligned formant over the note's harmonics, steered by Scan, Ripple, Spin, Whoop */
 static void shimmer(res_engine *e, res_voice *v, int len){
     const float sr = e->sr, u = e->paf > 0.005f ? e->paf : v->lu; const double t = (double)v->t / sr;   /* switched off: fades out as it was */
@@ -472,9 +483,26 @@ static void shimmer(res_engine *e, res_voice *v, int len){
     F += (1.0f - fminf(1.0f, F)) * 0.7f * u;                    /* bright strike: the formant leans up too */
     F = clampf(F, 0.0f, 1.0f);
     const float cMax = fmaxf(1.0f, 0.45f * sr / f0);
-    const float c = fminf(cMax, fmaxf(1.0f, powf(fmaxf(top, 2.0f), 0.93f * F)));
+    const float ct = fminf(cMax, fmaxf(1.0f, powf(fmaxf(top, 2.0f), 0.93f * F)));
+    /* The formant's centre c glides to its target, an eighth of the way a block (~12 ms at 48 kHz), and the
+       carriers' mix and the formant's sharpness ramp across the block. Stepping them at each block ticks on every
+       detent of a turned knob (Scan sets F; Tune, Type and Bloom move the top). A jump of 4 harmonics or more in
+       one block still steps. */
+    const float lct = log2f(ct);
+    if (!v->lcset){ v->lc = lct; v->lcp = ct; v->lcset = 1; }
+    const float dl = lct - v->lc;
+    v->lc = fabsf(dl) < 4e-6f ? lct : v->lc + 0.125f * dl;
+    const float c = exp2f(v->lc), cp = v->lcp;
     const float kk = 0.55f * c, gk = sqrtf(kk) / 0.52f;
-    const int ni = (int)floorf(c); const float fr = c - (float)ni;
+    int ni; float fr, fr1;
+    if (fabsf(c - cp) < 4.0f){
+        /* ramp along the pair the mix sits in (moving down from a harmonic, the pair below it), stopping on the
+           harmonic it would cross; the next block goes on from there with the next pair */
+        ni = c >= cp ? (int)floorf(cp) : (int)ceilf(cp) - 1;
+        const float c1 = clampf(c, (float)ni, (float)(ni + 1));
+        fr = cp - (float)ni; fr1 = c1 - (float)ni; v->lcp = c1;
+    } else { ni = (int)floorf(c); fr = fr1 = c - (float)ni; v->lcp = c; }
+    const float dfr = (fr1 - fr) / (float)len;
     const spin_c sc = spin_consts(e->spin);
     const float spin = e->spin > 0.005f ? spin_level(&sc, 0, t) : 1.0f;
     const float T = fmaxf(0.05f, v->lT > 0.0f ? v->lT : 2.0f), dec = expf(-6.9078f * (float)len / (T * sr));
@@ -485,14 +513,25 @@ static void shimmer(res_engine *e, res_voice *v, int len){
     double p0 = ph * ni, p1 = ph * (ni + 1); p0 -= floor(p0); p1 -= floor(p1);
     float q0 = (float)p0, q1 = (float)p1, A = a0;
     const float i0 = (float)(inc * ni - floor(inc * ni)), i1 = (float)(inc * (ni + 1) - floor(inc * (ni + 1)));
-    const float kk2 = kk * kk;
+    const float kk2t = kk * kk, kk20 = v->lk2 > 0.0f ? v->lk2 : kk2t, dkk2 = (kk2t - kk20) / (float)len;
+    float kk2 = kk20; v->lk2 = kk2t;
     float *vb = e->vb;
+    /* Root below 99: the layer's own fundamental scaled with it. With q = k^2/2 the bell is
+       C (1 + 2 sum rho^j cos j theta), C = 1/sqrt(1 + 2q), rho = (1 + q - sqrt(1 + 2q)) / q, so carrier n puts
+       C (rho^(n-1) + rho^(n+1)) on the fundamental, in phase with cos(2 pi ph). */
+    float h1 = 0.0f, dh1 = 0.0f;
+    if (e->root < 1.0f){
+        const float h1a = shimmer_h1(kk2, ni, fr), h1b = shimmer_h1(kk2 + dkk2 * (float)len, ni, fr + dfr * (float)len);
+        h1 = (e->root - 1.0f) * h1a; dh1 = (e->root - 1.0f) * (h1b - h1a) / (float)len;
+    }
     for (int i = 0; i < len; i++){
         const float sp = sin_turn((float)(ph * 0.5)), m = 1.0f / (1.0f + kk2 * sp * sp);
         float c0 = q0 + 0.25f; if (c0 >= 1.0f) c0 -= 1.0f;
         float c1 = q1 + 0.25f; if (c1 >= 1.0f) c1 -= 1.0f;
         const float car = (1.0f - fr) * sin_turn(c0) + fr * sin_turn(c1);
-        vb[i] += A * m * car; A += da;
+        vb[i] += A * m * car;
+        if (h1 != 0.0f || dh1 != 0.0f){ float c1f = (float)ph + 0.25f; if (c1f >= 1.0f) c1f -= 1.0f; vb[i] += A * h1 * sin_turn(c1f); h1 += dh1; }
+        A += da; fr += dfr; kk2 += dkk2;
         ph += inc; if (ph >= 1.0) ph -= 1.0;
         q0 += i0; if (q0 >= 1.0f) q0 -= 1.0f;
         q1 += i1; if (q1 >= 1.0f) q1 -= 1.0f;
@@ -577,7 +616,7 @@ void res_init(res_engine *e, float sample_rate){
     e->knob[RES_TYPE] = 0.5f; e->knob[RES_BLOOM] = 0.5f; e->knob[RES_TUNE] = 0.5f; e->knob[RES_SHIMMER] = 0.5f;
     e->knob[RES_RIPPLE] = 0.0f; e->knob[RES_SPIN] = 0.0f; e->knob[RES_WHOOP] = 0.5f; e->knob[RES_SCAN] = 0.5f;
     e->knob[RES_ATTACK] = 0.0f; e->knob[RES_DECAY] = 0.75f; e->knob[RES_SUSTAIN] = 1.0f; e->knob[RES_RELEASE] = 0.72f;
-    e->knob[RES_MODES] = 4.0f;
+    e->knob[RES_MODES] = 4.0f; e->knob[RES_ROOT] = 1.0f;
     e->seed = 1234567u; e->lg = 1.0f; e->opos = RES_BLOCK;
     e->rec = powf(10.0f, 1.0f / 20.0f * (float)RES_BLOCK / (0.1f * sample_rate));   /* limiter recovery: ~1 dB / 100 ms */
     derive(e);
@@ -590,7 +629,7 @@ void res_set(res_engine *e, res_param p, float value){
     derive(e);
     /* Type, Bloom and Scan reach ringing notes by crossfading (glide); the ADSR and Shimmer are read as they are */
     if (p == RES_TUNE || p == RES_MODES) e->dirty = 2;
-    else if ((p == RES_WHOOP || p == RES_SPIN || p == RES_RIPPLE) && e->dirty < 1) e->dirty = 1;
+    else if ((p == RES_WHOOP || p == RES_SPIN || p == RES_RIPPLE || p == RES_ROOT) && e->dirty < 1) e->dirty = 1;
 }
 float res_get(const res_engine *e, res_param p){ return (unsigned)p < RES_NUM_PARAMS ? e->knob[p] : 0.0f; }
 void res_note_on(res_engine *e, int note, float vel){

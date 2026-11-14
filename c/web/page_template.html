@@ -90,6 +90,7 @@
     <ul>
       <li>Drag a knob up or down (or use the arrow keys). Double-tap a knob to put it back to its default.</li>
       <li>The mockup engine has only 12 overtones per body and caps itself at 6 while crossfading, so above 6 modes the two will differ: that is the C engine's 32-mode extension.</li>
+      <li>Root is new in the C engine (the mockup has no such control). At 99 the C engine is exactly as before; turn it down to fade out the root tone.</li>
       <li>Expected small differences: Whoop with Shimmer on (the layer and the tuned overtones add with a slightly different phase), and new bodies brought in during Scan sweeps.</li>
     </ul>
   </details>
@@ -115,6 +116,7 @@ const MAIN = [
   { id:'whoop', p:6, label:'Whoop', def:0.5, hint:v => { const a = Math.abs(v - 0.5) * 2; if (a < 0.04) return 'off'; const s = 1 + Math.min(3, Math.floor((a - 0.04) / 0.96 * 4));
       return (v < 0.5 ? 'from above, ' : 'from below, ') + s + (s > 1 ? ' steps' : ' step'); } },
   { id:'scan', p:7, label:'Scan', def:0.5, hint:v => { const u = Math.min(99, v * 100); return u <= 50 ? 'held ' + Math.round(u * 2) + '% up' : 'sweeps down · ' + fmtT(2 * Math.pow(0.0075, (u - 50) / 49) * 4.6); } },
+  { id:'root', p:13, label:'Root', def:1, hint:v => v >= 0.995 ? 'as designed (reference)' : v < 0.006 ? 'off' : (40 * Math.log10(v)).toFixed(1) + ' dB' },
 ];
 const AMP = [
   { id:'attack', p:8, label:'Attack', def:0, hint:v => fmtT(0.0005 * Math.pow(4000, v)) },
@@ -123,8 +125,8 @@ const AMP = [
   { id:'release', p:11, label:'Release', def:0.72, hint:v => fmtT(0.02 * Math.pow(500, v)) },
 ];
 const K = {}; for (const c of MAIN.concat(AMP)) K[c.id] = c.def; K.modes = 4;
-try { const s = JSON.parse(localStorage.getItem('res-cweb2') || 'null'); if (s) Object.assign(K, s); } catch (e) {}
-const save = () => { try { localStorage.setItem('res-cweb2', JSON.stringify(K)); } catch (e) {} };
+try { const s = JSON.parse(localStorage.getItem('res-cweb3') || 'null'); if (s) Object.assign(K, s); } catch (e) {}
+const save = () => { try { localStorage.setItem('res-cweb3', JSON.stringify(K)); } catch (e) {} };
 
 let node = null, ctx = null;
 function send(m){ if (node) node.port.postMessage(m); }
@@ -227,7 +229,7 @@ class Res extends AudioWorkletProcessor {
     };
     this.t = 0;
   }
-  pushC(){ const K = this.K, P = ['type','bloom','tune','shimmer','ripple','spin','whoop','scan','attack','decay','sustain','release','modes'];
+  pushC(){ const K = this.K, P = ['type','bloom','tune','shimmer','ripple','spin','whoop','scan','attack','decay','sustain','release','modes','root'];
     P.forEach((id, i) => this.w.set(i, K[id])); }
   eff(){ const K = this.K, s = K.type; let i = 0; while (i < 4 && s > TYPE_AT[i + 1]) i++;
     const typePos = Math.min(5, i + (s - TYPE_AT[i]) / (TYPE_AT[i + 1] - TYPE_AT[i])), u = K.shimmer, k4 = K.scan;

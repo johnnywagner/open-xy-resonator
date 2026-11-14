@@ -53,11 +53,12 @@ res_all_off(&e);                          // silence at once (panic)
 | | Sustain | level | 1.0 |
 | | Release | 20 ms .. 10 s | 0.72 |
 | | Modes | 1 .. 32 overtones per body | 4 |
+| | Root | the fundamental's level: 0 off .. 1 exactly as designed (the reference). Squared taper: 50 is −12 dB. Takes the Shimmer layer's fundamental with it; the overtones and the level make-up don't change | 1.0 |
 
 **How the knobs reach a ringing note:**
 - **Type, Bloom and Scan crossfade.** The note moves to the new body over 150 ms, the way the mockup's "crossfade" setting did, at any mode count.
 - **Tune and Modes retune** the ringing modes in place.
-- **Shimmer, Ripple, Spin, Whoop and the ADSR act at once.**
+- **Shimmer, Ripple, Spin, Whoop, Root and the ADSR act at once.**
 
 ## Hard-coded (the mockup's final settings)
 
@@ -106,6 +107,19 @@ The six bodies had 12 overtones each in the mockup. Modes 13–32 continue each 
 Their levels continue each body's own fall-off. Modes 1–12 are unchanged, so 4 modes sound exactly as before.
 
 The loudness holds across mode counts: within 0.3 dB from 1 to 32 modes on every body. The crossfade runs two full bodies of up to 32 modes, so it works at any count; turning Modes on a ringing note retunes it in place without a click.
+
+## Changes since the first version
+
+- **Shimmer glides** (found by another session; their patch, reviewed and kept). Turning Tune, Scan, Type, Bloom or Ripple in steps used to tick: the formant's centre jumped once per block.
+  - The centre now glides there in log2, an eighth of the way per block (about 12 ms).
+  - The carriers' mix and the formant's sharpness ramp across each block.
+  - Independent click test, loudest 4th-difference window: Tune turned fast −77.7 → −101.0 dB (untouched −101.4); Scan −69.9 → −118 dB; Ripple −59.2 → −79.4 dB (untouched −80.5).
+  - With knobs still the sound is unchanged, except that with Ripple on the formant now glides with the ripple instead of stepping.
+- **The end of a crossfade fades its last trace.** The outgoing body used to be cut from about 0.2% to silence in one sample; now it ramps to zero over its final block. This took Scan's remaining tick from −91.6 to −118 dB.
+- **Root** (`RES_ROOT`, new): a level for the root tone, as above.
+  - At 99 the output is bit-identical to the engine without it (12 random knob-moving scenes).
+  - At 00 the fundamental is gone (−135 dB), Shimmer's included. The overtones are unchanged to within 0.01 dB, and turning it doesn't click.
+- **Not reproduced:** Whoop ticking when turned. Turning it during the pitch steps changes the steps (a jump in pitch, not a click); measured −68.2 dB turned vs −71.7 dB held.
 
 ## How it was checked
 
