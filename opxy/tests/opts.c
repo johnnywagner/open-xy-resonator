@@ -46,11 +46,10 @@ int main(void){
     /* option index (from RXY_OPT_LEANBUILD) and value; -1: every option on (Shimmer 4 osc, newest 2, budget 48) */
     struct { const char *n; int o; float v; } T[] = {
         {"none", 99, 0}, {"Lean build", 0, 1}, {"Body cache", 1, 1}, {"Scan glide", 2, 1}, {"Type glide", 3, 1},
-        {"Shim PAF table", 4, 1.0f/7}, {"Shim ModFM", 4, 2.0f/7}, {"Shim wavetable", 4, 3.0f/7}, {"Shim body", 4, 4.0f/7},
-        {"Shimmer 2 osc", 4, 5.0f/7}, {"Shimmer 4 osc", 4, 6.0f/7}, {"Shimmer 6 osc", 4, 1}, {"Motion tables", 5, 1},
+        {"Shim wavetable", 4, 1}, {"Scan link", 13, 1}, {"Motion tables", 5, 1},
         {"Silent voices", 6, 1}, {"Soft clip", 7, 1}, {"Body grid", 8, 1}, {"Shim newest 2", 9, 0.5f},
         {"Shim newest 1", 9, 1}, {"Budget 64", 10, 0.33f}, {"Budget 48", 10, 0.67f}, {"Budget 32", 10, 1},
-        {"16-bit highs", 11, 1}, {"Strike tables", 12, 1}, {"ALL (first 8)", -2, 0}, {"ALL", -1, 0}, {"ALL, wavetable", -3, 0} };
+        {"16-bit highs", 11, 1}, {"Strike tables", 12, 1}, {"ALL", -1, 0}, {"ALL but glides", -2, 0} };
     const char *wls[] = { "default chords", "16 modes, Scan 80, Ripple, Spin", "random knobs" };
     const int NO = RXY_NUM_PARAMS - RXY_OPT_LEANBUILD, NT = (int)(sizeof T / sizeof T[0]);
     for (int wl = 0; wl < 3; wl++){
@@ -58,8 +57,8 @@ int main(void){
         for (int t = 0; t < NT; t++){
             float opt[32] = {0};
             if (T[t].o >= 0 && T[t].o < NO) opt[T[t].o] = T[t].v;
-            else if (T[t].o < 0){ const int lim = T[t].o == -2 ? 8 : NO; for (int j = 0; j < lim; j++) opt[j] = 1;
-                opt[4] = T[t].o == -3 ? 3.0f / 7 : 6.0f / 7; if (lim > 9) opt[9] = 0.5f; if (lim > 10) opt[10] = 0.67f; }
+            else if (T[t].o < 0){ for (int j = 0; j < NO; j++) opt[j] = 1; opt[9] = 0.5f; opt[10] = 0.67f;
+                if (T[t].o == -2){ opt[2] = 0; opt[3] = 0; } }
             double db; acc ax = {0}, a0 = {0};
             run(wl, opt, &db, &ax, &a0);
             printf("%-15s %8.1f %+8.1f %8.2f -> %5.2f %8.2f -> %5.2f\n", T[t].n, db, lvl, a0.sum / a0.n, ax.sum / ax.n, a0.worst, ax.worst);

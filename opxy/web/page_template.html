@@ -103,7 +103,7 @@
   </div>
 
   <h2>Prototype options</h2>
-  <div class="optbar"><button id="allon">All on</button><button id="alloff">All off (= reference)</button></div>
+  <div class="optbar"><button id="allon">All on (but the glides)</button><button id="alloff">All off (= reference)</button></div>
   <div class="opts" id="opts"></div>
   <div class="status">
     <span id="voices">voices 0/8</span>
@@ -155,10 +155,9 @@ const AMP = [
 const OPTS = [
   { id:'o_lean', p:14, label:'Lean build', ch:['off','on'], v:[0,1], d:'A body works out only the modes in use, not all 32. Same sound; cheaper note-ons with few modes.' },
   { id:'o_cache', p:15, label:'Body cache', ch:['off','on'], v:[0,1], d:'The last 8 bodies kept; a note with the same knobs copies one instead of building it. Same sound.' },
-  { id:'o_scan', p:16, label:'Scan glide', ch:['off','on'], v:[0,1], d:'Scan (turned, or sweeping) moves the mode levels directly instead of crossfading to a second body. No second set of modes running.' },
-  { id:'o_glide', p:17, label:'Type glide', ch:['off','on'], v:[0,1], d:'Type and Bloom rebuild the ringing body in place; its modes slide to the new pitches and levels instead of crossfading.' },
-  { id:'o_shim', p:18, label:'Shimmer as', ch:['PAF','PAF tab','ModFM','Wave','Body','2 osc','4 osc','6 osc'], v:[0,1,2,3,4,5,6,7].map(i => i / 7), all:3,
-    d:'PAF: as designed. PAF tab: its per-sample divide from a table (identical). ModFM: an exp table instead of the divide (close). Wave: one-cycle tables of the PAF at 29 centres (closest of the cheap ones). Body: no layer; the body\'s own modes near the formant boosted (different, nearly free). 2/4/6 osc: plain harmonic oscillators.' },
+  { id:'o_scan', p:16, label:'Scan glide', ch:['off','on'], v:[0,1], all:0, d:'Scan (turned, or sweeping) moves the mode levels directly instead of crossfading to a second body. No second set of modes running.' },
+  { id:'o_glide', p:17, label:'Type glide', ch:['off','on'], v:[0,1], all:0, d:'Type and Bloom rebuild the ringing body in place; its modes slide to the new pitches and levels instead of crossfading.' },
+  { id:'o_shim', p:18, label:'Shimmer as', ch:['PAF','Wave'], v:[0,1], d:'Wave: one cycle of the PAF stored at 29 formant positions and blended as it moves; 2 table reads a sample instead of the PAF formula.' },
   { id:'o_mtab', p:19, label:'Motion tables', ch:['off','on'], v:[0,1], d:'Ripple and Spin read their shapes from small tables instead of pow/cos/sin per mode. Same sound (within -80 dB).' },
   { id:'o_silent', p:20, label:'Silent voices', ch:['off','on'], v:[0,1], d:'Modes stop at -90 dB (not -140), and a voice with nothing left to sound frees itself even while the key is held.' },
   { id:'o_soft', p:21, label:'Soft clip', ch:['off','on'], v:[0,1], d:'A soft knee above 0.6 instead of the look-ahead limiter. Only differs when it is loud.' },
@@ -166,11 +165,12 @@ const OPTS = [
   { id:'o_shv', p:23, label:'Shimmer on', ch:['all','newest 2','newest 1'], v:[0,0.5,1], d:'Shimmer only on the newest 1 or 2 notes; older ones fade theirs out over ~5 ms. Chords get cheaper; a single note sounds the same.' },
   { id:'o_budget', p:24, label:'Mode budget', ch:['off','64','48','32'], v:[0,0.33,0.67,1], all:2, d:'At most this many modes ringing across all voices; the quietest beyond it fade out over one block. Caps the cost however many notes ring.' },
   { id:'o_q15', p:25, label:'16-bit highs', ch:['off','on'], v:[0,1], d:'Modes from 700 Hz to about 7 kHz ring in 16-bit fixed point (two at once on the Blackfin); low, long modes stay 32-bit. Emulated here bit for bit.' },
+  { id:'o_link', p:27, label:'Scan link', ch:['off','on'], v:[0,1], d:'A Scan crossfade runs one oscillator per mode for both bodies (they share frequencies and decays; the new one is the old one turned and scaled). Same sound as the reference, about 40% cheaper while crossfading.' },
   { id:'o_stab', p:26, label:'Strike tables', ch:['off','on'], v:[0,1], d:'The strike pulse from the sine table and its noise from a 4096-sample table, instead of sinf and a random number each sample.' },
 ];
 const K = {}; for (const c of MAIN.concat(AMP)) K[c.id] = c.def; K.modes = 4; for (const o of OPTS) K[o.id] = 0;
-try { const s = JSON.parse(localStorage.getItem('res-xyab3') || 'null'); if (s) Object.assign(K, s); } catch (e) {}
-const save = () => { try { localStorage.setItem('res-xyab3', JSON.stringify(K)); } catch (e) {} };
+try { const s = JSON.parse(localStorage.getItem('res-xyab4') || 'null'); if (s) Object.assign(K, s); } catch (e) {}
+const save = () => { try { localStorage.setItem('res-xyab4', JSON.stringify(K)); } catch (e) {} };
 
 let node = null, ctx = null;
 function send(m){ if (node) node.port.postMessage(m); }
@@ -212,7 +212,7 @@ for (const o of OPTS){
   bs.forEach((b, i) => b.onclick = () => { setK(o, o.v[i]); draw(); });
   optDraw.push(draw); draw(); optHost.appendChild(el);
 }
-document.getElementById('allon').onclick = () => { for (const o of OPTS) setK(o, o.v[o.all || 1]); optDraw.forEach(f => f()); };
+document.getElementById('allon').onclick = () => { for (const o of OPTS) setK(o, o.v[o.all ?? 1]); optDraw.forEach(f => f()); };
 document.getElementById('alloff').onclick = () => { for (const o of OPTS) setK(o, 0); optDraw.forEach(f => f()); };
 MAIN.forEach(c => knob(c, document.getElementById('main')));
 AMP.forEach(c => knob(c, document.getElementById('amp')));
@@ -274,7 +274,7 @@ class Res extends AudioWorkletProcessor {
     const env = { sinf:Math.sin, cosf:Math.cos, powf:Math.pow, expf:Math.exp, logf:Math.log, log2f:Math.log2, exp2f:x => Math.pow(2, x), sin:Math.sin, cos:Math.cos };
     WebAssembly.instantiate(d.wasm, { env }).then(r => { this.w = r.instance.exports; this.w.init(sampleRate);
       const P = ['type','bloom','tune','shimmer','ripple','spin','whoop','scan','attack','decay','sustain','release','modes','root',
-                 'o_lean','o_cache','o_scan','o_glide','o_shim','o_mtab','o_silent','o_soft','o_tab','o_shv','o_budget','o_q15','o_stab'];
+                 'o_lean','o_cache','o_scan','o_glide','o_shim','o_mtab','o_silent','o_soft','o_tab','o_shv','o_budget','o_q15','o_stab','o_link'];
       P.forEach((id, i) => this.w.set(i, this.K[id])); this.ready = true; });
     this.port.onmessage = m => { const x = m.data; if (!this.w) return;
       if (x.t === 'set'){ this.K[x.id] = x.v; this.w.set(x.p, x.v); }

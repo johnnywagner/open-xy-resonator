@@ -211,11 +211,10 @@ static float whoop_factor(float u, float t){
     return exp2f(dir * ((float)S[i] + (float)(S[i + 1] - S[i]) * gg) / 12.0f);
 }
 static int whoop_on(float u){ return fabsf(u - 0.5f) * 2.0f >= 0.04f; }
-static float turns(double rate, double t){ const double x = rate * t; return (float)(x - floor(x)); }   /* rate x t, in [0, 1) */
 typedef struct { float d, rate, ph; } spin_c;   /* Spin's depth (26 dB x u^0.45), rate (2 .. 16 Hz) and step between overtones */
 static spin_c spin_consts(float u){ spin_c c; c.d = 1.0f - powf(10.0f, -26.0f * powf(u, 0.45f) / 20.0f); c.rate = 2.0f * powf(8.0f, u); c.ph = 1.0f + 1.6f * u; return c; }
-static float spin_level(const spin_c *c, int k, double t){
-    return (1.0f - c->d * (0.5f + 0.5f * sinf(TWO_PI * turns(c->rate, t) - c->ph * (float)k))) / (1.0f - 0.5f * c->d);
+static float spin_level(const spin_c *c, int k, double ph){   /* ph: the LFO's phase in turns */
+    return (1.0f - c->d * (0.5f + 0.5f * sinf(TWO_PI * (float)ph - c->ph * (float)k))) / (1.0f - 0.5f * c->d);
 }
 static float ripple_rate(float u){ return 1.5f * powf(7.0f / 1.5f, u); }
 static float ripple_mean(float sh){
@@ -249,8 +248,8 @@ static void derive(res_engine *e){
     e->stretch = clampf(K[RES_BLOOM], 0.0f, 1.0f);
     e->tune = clampf(K[RES_TUNE], 0.0f, 1.0f);
     e->paf = clampf(K[RES_SHIMMER], 0.0f, 1.0f);
-    e->ripple = clampf(K[RES_RIPPLE], 0.0f, 1.0f);
-    e->spin = clampf(K[RES_SPIN], 0.0f, 1.0f);
+    e->rippleT = clampf(K[RES_RIPPLE], 0.0f, 1.0f);
+    e->spinT = clampf(K[RES_SPIN], 0.0f, 1.0f);
     e->whoop = clampf(K[RES_WHOOP], 0.0f, 1.0f);
     e->scanK = clampf(K[RES_SCAN], 0.0f, 1.0f);
     e->scan = e->scanK <= 0.5f ? e->scanK / 0.5f : 1.0f;          /* where a note's spotlight starts */
@@ -370,7 +369,7 @@ static void begin_xfade(res_engine *e, res_voice *v, float T, float Q, float Sc,
 static void start_voice(res_engine *e, res_voice *v, int note, float vel){
     const float sr = e->sr;
     v->on = 1; v->note = note; v->vel = vel; v->gate = 1; v->age = ++e->age;
-    v->t = 0; v->act = 0; v->xing = 0; v->xf = 0.0f; v->pend = 0; v->fade = 0;
+    v->t = 0; v->sph = 0.0; v->rph = 0.0; v->act = 0; v->xing = 0; v->xf = 0.0f; v->pend = 0; v->fade = 0;
     v->pI = 0; v->pN = 0;
     for (int s = 0; s < 2; s++){ res_slot *sd = &v->sl[s]; sd->has = 0; sd->bt = -1; sd->fin = 0; sd->top = 0;
         memset(sd->x, 0, sizeof sd->x); memset(sd->y, 0, sizeof sd->y); }
@@ -432,9 +431,9 @@ static void motion(res_engine *e){
     const int wh = whoop_on(e->whoop), sp = e->spin > 0.005f, rp = e->ripple > 0.005f;
     if (!wh && !sp && !rp) return;
     const float sr = e->sr;
-    float r_sh = 1.0f, r_mean = 1.0f, r_d = 0.0f, r_rate = 0.0f;
+    float r_sh = 1.0f, r_mean = 1.0f, r_d = 0.0f;
     const spin_c sc = spin_consts(e->spin);
-    if (rp){ const float u = e->ripple; r_sh = 1.0f + 5.0f * powf(u, 0.7f); r_mean = ripple_mean(r_sh); r_rate = ripple_rate(u);
+    if (rp){ const float u = e->ripple; r_sh = 1.0f + 5.0f * powf(u, 0.7f); r_mean = ripple_mean(r_sh);
              r_d = fmaxf(1.0f - powf(10.0f, -30.0f * powf(u, 0.45f) / 20.0f), 0.45f + 0.55f * u); }
     for (int i = 0; i < RES_VOICES; i++){
         res_voice *v = &e->v[i];
@@ -449,10 +448,10 @@ static void motion(res_engine *e){
                 if (wh) sd->tth[k] = TWO_PI * fminf(0.45f * sr, sd->f[k] * wf) / sr;
                 if ((sp || rp) && sd->fin == 0){
                     float lv = 1.0f;
-                    if (sp) lv *= spin_level(&sc, k, t);
+                    if (sp) lv *= spin_level(&sc, k, v->sph);
                     if (rp){
                         const float d = r_d * (k == 0 ? 0.5f : 1.0f);
-                        const float w = powf(0.5f + 0.5f * cosf(TWO_PI * (turns(r_rate, t) - (float)k / (float)(n > 2 ? n : 2))), r_sh);
+                        const float w = powf(0.5f + 0.5f * cosf(TWO_PI * ((float)v->rph - (float)k / (float)(n > 2 ? n : 2))), r_sh);
                         lv *= ((1.0f - d) + d * w) / ((1.0f - d) + d * r_mean);
                     }
                     sd->tog[k] = sd->ftg[k] * lv;
@@ -482,7 +481,7 @@ static void shimmer(res_engine *e, res_voice *v, int len){
     float top = 1.0f;
     for (int k = 0; k < a->body.used; k++) if (a->rr[k] != 0.0f && a->g[k] != 0.0f) top = fmaxf(top, a->f[k] / fn);
     float F = e->scan;
-    if (e->ripple > 0.005f) F += 0.4f * powf(e->ripple, 0.45f) * sinf(TWO_PI * turns(ripple_rate(e->ripple), t));
+    if (e->ripple > 0.005f) F += 0.4f * powf(e->ripple, 0.45f) * sinf(TWO_PI * (float)v->rph);
     F += (1.0f - fminf(1.0f, F)) * 0.7f * u;                    /* bright strike: the formant leans up too */
     F = clampf(F, 0.0f, 1.0f);
     const float cMax = fmaxf(1.0f, 0.45f * sr / f0);
@@ -507,7 +506,7 @@ static void shimmer(res_engine *e, res_voice *v, int len){
     } else { ni = (int)floorf(c); fr = fr1 = c - (float)ni; v->lcp = c; }
     const float dfr = (fr1 - fr) / (float)len;
     const spin_c sc = spin_consts(e->spin);
-    const float spin = e->spin > 0.005f ? spin_level(&sc, 0, t) : 1.0f;
+    const float spin = e->spin > 0.005f ? spin_level(&sc, 0, v->sph) : 1.0f;
     const float T = fmaxf(0.05f, v->lT > 0.0f ? v->lT : 2.0f), dec = expf(-6.9078f * (float)len / (T * sr));
     const float a0 = v->lA, a1 = u * 0.5f * v->vel * v->lE * spin * gk * v->lgate, da = (a1 - a0) / (float)len;
     const double inc = (double)f0 / sr;
@@ -623,6 +622,7 @@ void res_init(res_engine *e, float sample_rate){
     e->seed = 1234567u; e->lg = 1.0f; e->opos = RES_BLOCK;
     e->rec = powf(10.0f, 1.0f / 20.0f * (float)RES_BLOCK / (0.1f * sample_rate));   /* limiter recovery: ~1 dB / 100 ms */
     derive(e);
+    e->spin = e->spinT; e->ripple = e->rippleT;
 }
 void res_set(res_engine *e, res_param p, float value){
     if ((unsigned)p >= RES_NUM_PARAMS || value != value) return;
@@ -674,6 +674,16 @@ static void render_block(res_engine *e){
     }
     glide(e, n);
     motion(e);
+    /* the LFOs move on at this block's rates, and the knobs glide on: a turned Spin or Ripple speeds its LFO up or
+       slows it down smoothly (rate x time from the strike would jump it about as the rate changes) */
+    { const double sr = e->sr, rs = spin_consts(e->spin).rate * (double)n / sr, rr = ripple_rate(e->ripple) * (double)n / sr;
+      for (int i = 0; i < RES_VOICES; i++){ res_voice *v = &e->v[i]; if (!v->on) continue;
+          v->sph += rs; v->sph -= floor(v->sph); v->rph += rr; v->rph -= floor(v->rph); } }
+    { const int wasS = e->spin > 0.005f, wasR = e->ripple > 0.005f;
+      const float ds = e->spinT - e->spin, dr = e->rippleT - e->ripple;
+      e->spin = fabsf(ds) < 2e-4f ? e->spinT : e->spin + 0.0625f * ds;
+      e->ripple = fabsf(dr) < 2e-4f ? e->rippleT : e->ripple + 0.0625f * dr;
+      if (((wasS && !(e->spin > 0.005f)) || (wasR && !(e->ripple > 0.005f))) && e->dirty < 1) e->dirty = 1; }   /* gone: gains back */
     memset(blk, 0, sizeof(float) * n);
     for (int i = 0; i < RES_VOICES; i++) if (e->v[i].on) voice_block(e, &e->v[i], blk, n);
     /* output gain, then the limiter one block behind: below -1 dBFS it does nothing */

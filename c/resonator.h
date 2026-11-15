@@ -78,6 +78,7 @@ typedef struct {
     int   pend, pend_note, pend_off; float pend_vel;
     float vel;
     long long t;                  /* samples since the strike */
+    double sph, rph;              /* Spin's and Ripple's LFO phases, in turns (they run at the gliding rates) */
     /* strike pulse and noise */
     int   pN, pI; float pA, tc, amp;
     float nA, nD, nC, nLp;
@@ -97,6 +98,7 @@ typedef struct {
     int   dirty;                  /* knobs changed: 2 rebuild the ringing bodies (Tune, Modes), 1 re-set their gains and pitch (motion) */
     /* derived from the knobs */
     float typePos, stretch, tune, paf, ripple, spin, whoop, scanK, scan, stiff, noise, color;
+    float rippleT, spinT;         /* the Ripple and Spin knobs; ripple and spin glide to them (~20 ms) */
     int   modes;
     float root;                   /* RES_ROOT as a gain (knob squared) */
     res_voice v[RES_VOICES];

@@ -110,6 +110,8 @@ The loudness holds across mode counts: within 0.3 dB from 1 to 32 modes on every
 
 ## Changes since the first version
 
+- **Spin and Ripple glide.** Their LFOs used to run at rate × time-since-the-strike, so turning the knob jumped the LFO's position (more so the longer the note had rung) and fast turns sounded choppy. Each voice now keeps its own LFO phases, advanced each block at the current rate, and the two knobs glide to their new setting (~20 ms). A held knob sounds as before.
+- **Scan clicks at high values.** A crossfade could start on a slot whose last crossfade was still fading out, and cut it. It now waits.
 - **Shimmer glides** (found by another session; their patch, reviewed and kept). Turning Tune, Scan, Type, Bloom or Ripple in steps used to tick: the formant's centre jumped once per block.
   - The centre now glides there in log2, an eighth of the way per block (about 12 ms).
   - The carriers' mix and the formant's sharpness ramp across each block.
