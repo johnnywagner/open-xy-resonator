@@ -5,7 +5,7 @@
 #define IMP(n) __attribute__((import_module("env"), import_name(#n)))
 IMP(sinf) float sinf(float); IMP(cosf) float cosf(float); IMP(powf) float powf(float, float);
 IMP(expf) float expf(float); IMP(logf) float logf(float); IMP(log2f) float log2f(float); IMP(exp2f) float exp2f(float);
-IMP(sin) double sin(double);
+IMP(sin) double sin(double); IMP(cos) double cos(double);
 static inline float fabsf(float x){ return __builtin_fabsf(x); }
 static inline float fminf(float a, float b){ return a != a ? b : b != b ? a : (a < b ? a : b); }
 static inline float fmaxf(float a, float b){ return a != a ? b : b != b ? a : (a > b ? a : b); }

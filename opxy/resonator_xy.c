@@ -55,6 +55,11 @@
 #define C_TAB_K     100                  /* a body from the grid: per mode (4 corners, 3 values, 2 exps) */
 #define C_MODE_Q15  400                  /* a mode in 16 bits, two at once on the dual MAC */
 #define C_STRIKE_TAB 500                 /* the strike from tables (no sinf, no random numbers) */
+#define C_PAF_TAB   5000                 /* the PAF with its divide replaced by a reciprocal table (guess: ~20 a sample saved) */
+#define C_MODFM     4900                 /* ModFM: an exp table in place of the divide */
+#define C_WAVE      1400                 /* Shimmer from wavetables: 2 interpolated reads a sample */
+#define C_BODYSH0   200                  /* Shimmer as body boost: set-up ... */
+#define C_BODYSH_K  40                   /*   ... and per mode */
 #define C_BUDGET_K  10                   /* the mode budget: per running mode (levels, pick the quietest) */
 #define GRID_T 21                        /* body grid: Type 0..5 in quarter steps */
 #define GRID_B 17                        /* ... Bloom 0..1 in sixteenths */
@@ -347,7 +352,8 @@ static void derive(rxy_engine *e){
     e->o_lean = K[RXY_OPT_LEANBUILD] > 0.5f; e->o_cache = K[RXY_OPT_CACHE] > 0.5f; e->o_scan = K[RXY_OPT_SCANGLIDE] > 0.5f;
     e->o_glide = K[RXY_OPT_TYPEGLIDE] > 0.5f; e->o_mtab = K[RXY_OPT_MOTIONTAB] > 0.5f; e->o_silent = K[RXY_OPT_SILENT] > 0.5f;
     e->o_soft = K[RXY_OPT_SOFTCLIP] > 0.5f;
-    { const float o = K[RXY_OPT_SHIMMER]; e->o_shim = o < 1.0f / 6.0f ? 0 : o < 0.5f ? 2 : o < 5.0f / 6.0f ? 4 : 6; }
+    { const int i = (int)lrintf(clampf(K[RXY_OPT_SHIMMER], 0.0f, 1.0f) * 7.0f);
+      e->o_shmode = i; e->o_shim = i == 5 ? 2 : i == 6 ? 4 : i == 7 ? 6 : 0; }
     e->o_tab = K[RXY_OPT_BODYTAB] > 0.5f; e->o_q15 = K[RXY_OPT_Q15] > 0.5f; e->o_stab = K[RXY_OPT_STRIKETAB] > 0.5f;
     e->o_shv = K[RXY_OPT_SHIMVOICES] < 0.25f ? 0 : K[RXY_OPT_SHIMVOICES] < 0.75f ? 2 : 1;
     { const float o = K[RXY_OPT_BUDGET]; e->o_budget = o < 1.0f / 6.0f ? 0 : o < 0.5f ? 64 : o < 5.0f / 6.0f ? 48 : 32; }
@@ -449,7 +455,7 @@ static void tune_voice(rxy_engine *e, rxy_voice *v){
         const int used = s->used, oldtop = sd->top;
         for (int k = used; k < M; k++){ sd->tog[k] = 0.0f; sd->g[k] = 0.0f; sd->ftg[k] = 0.0f; }
         for (int k = 0; k < used; k++){
-            if (fresh || k >= oldtop){ sd->sg[k] = sd->sgt[k] = 1.0f; sd->gs[k] = s->gain[k]; }   /* struck as built */
+            if (fresh || k >= oldtop){ sd->sg[k] = sd->sgt[k] = 1.0f; sd->gs[k] = s->gain[k]; sd->shb[k] = 1.0f; }   /* struck as built */
             const float ogn = w * sd->gw[k] * sd->sg[k], og = k == 0 ? ogn * e->root : ogn;   /* Root: the fundamental's level (only what is heard) */
             sd->tth[k] = sd->tb[k];                    /* Whoop (motion) re-aims it each block */
             if (k == 0 && slot == v->act) v->lT = sd->ring[0];
@@ -647,6 +653,29 @@ static float shimmer_h1(float kk2, int n, float fr){
     const float b = C * (powf(rho, (float)n) + powf(rho, (float)(n + 2)));
     return (1.0f - fr) * a + fr * b;
 }
+/* 1/x from a table: x split into 2^ex and a mantissa in [1, 2) (on the Blackfin: SIGNBITS and a shift) */
+static inline float rcp_tab(const rxy_engine *e, float x){
+    union { float f; unsigned int u; } a = { x }, m, p;
+    const int ex = (int)((a.u >> 23) & 255u) - 127;
+    m.u = (a.u & 0x007FFFFFu) | 0x3F800000u;           /* mantissa in [1, 2) */
+    const float xi = (m.f - 1.0f) * 256.0f; const int i = (int)xi; const float f = xi - (float)i;
+    p.u = (unsigned int)(127 - ex) << 23;              /* 2^-ex */
+    return (e->rcp[i] + (e->rcp[i + 1] - e->rcp[i]) * f) * p.f;
+}
+/* exp(-x), x >= 0, from a table (0 beyond 16) */
+static inline float exp_tab(const rxy_engine *e, float x){
+    if (x >= 16.0f) return 0.0f;
+    const float xi = x * 64.0f; const int i = (int)xi; const float f = xi - (float)i;
+    return e->ext[i] + (e->ext[i + 1] - e->ext[i]) * f;
+}
+/* exp(-x) I0(x), x >= 0 (Abramowitz & Stegun 9.8.1-2) */
+static float i0e(float x){
+    if (x < 3.75f){ const float t = (x / 3.75f) * (x / 3.75f);
+        return expf(-x) * (1.0f + t * (3.5156229f + t * (3.0899424f + t * (1.2067492f + t * (0.2659732f + t * (0.0360768f + t * 0.0045813f)))))); }
+    const float t = 3.75f / x;
+    return (0.39894228f + t * (0.01328592f + t * (0.00225319f + t * (-0.00157565f + t * (0.00916281f + t * (-0.02057706f + t * (0.02635537f + t * (-0.01647633f + t * 0.00392377f)))))))) / sqrtf(x);
+}
+
 /* PAF bell harmonic h of carrier n (q = k^2/2): C (rho^|h-n| + rho^(h+n)) */
 static float bell_h(float C, float rho, int h, int n){
     const int d = h > n ? h - n : n - h;
@@ -748,6 +777,18 @@ static void shimmer(rxy_engine *e, rxy_voice *v, int len){
     const float kk2t = kk * kk, kk20 = v->lk2 > 0.0f ? v->lk2 : kk2t, dkk2 = (kk2t - kk20) / (float)len;
     float kk2 = kk20; v->lk2 = kk2t;
     float *vb = e->vb;
+    if (e->o_shmode == 4){                            /* option: no layer; the body's own modes near the formant boosted */
+        const float boost = 1.5f * u * v->lgate;       /* up to +8 dB at the centre (about the layer's loudness) */
+        const float lfc = log2f(c * f0);
+        for (int s = 0; s < 2; s++){ rxy_slot *sd = &v->sl[s];
+            for (int k = 0; k < sd->body.used; k++){
+                const float d = (log2f(fmaxf(sd->f[k], 1.0f)) - lfc) / 0.7f;
+                sd->shb[k] = 1.0f + boost * expf(-d * d); } }
+        v->cost += (float)(C_BODYSH0 + C_BODYSH_K * 2 * a->body.used);
+        v->lA = a1; v->lE *= dec;
+        if (v->lE < (e->o_silent ? 1e-5f : 1e-9f)) v->lE = 0.0f;
+        return;
+    }
     if (e->o_shim){                                   /* option: the same formant as H harmonic oscillators */
         shimmer_add(e, v, len, ni, fr, fr + dfr * (float)len, kk20, kk2t, a0, a1, ph, inc);
         ph += inc * (double)len; ph -= floor(ph);
@@ -763,8 +804,52 @@ static void shimmer(rxy_engine *e, rxy_voice *v, int len){
         const float h1a = shimmer_h1(kk2, ni, fr), h1b = shimmer_h1(kk2 + dkk2 * (float)len, ni, fr + dfr * (float)len);
         h1 = (e->root - 1.0f) * h1a; dh1 = (e->root - 1.0f) * (h1b - h1a) / (float)len;
     }
-    for (int i = 0; i < len; i++){
-        const float sp = sin_turn((float)(ph * 0.5)), m = 1.0f / (1.0f + kk2 * sp * sp);
+    if (e->o_shmode == 2){                            /* option: ModFM, exp(k (cos theta - 1)) over the same two carriers, its k
+                                                         set so the first sideband matches the PAF's (I1/I0 ~ rho) and its level
+                                                         to the PAF's energy */
+        float kmA, kmB, gA, gB;
+        for (int j = 0; j < 2; j++){
+            const float q = 0.5f * (j ? kk2t : kk20);
+            float rho = 0.0f, C = 1.0f;
+            if (q > 1e-6f){ const float sq = sqrtf(1.0f + 2.0f * q); C = 1.0f / sq; rho = (1.0f + q - sq) / q; }
+            rho = fminf(rho, 0.995f);
+            const float km = 2.0f * rho / (1.0f - rho * rho);
+            const float ep = C * C * (1.0f + rho * rho) / (1.0f - rho * rho), em = i0e(2.0f * km);
+            const float g = sqrtf(ep / fmaxf(em, 1e-9f));
+            if (j){ kmB = km; gB = g; } else { kmA = km; gA = g; }
+        }
+        float km = kmA, gm = gA; const float dkm = (kmB - kmA) / (float)len, dgm = (gB - gA) / (float)len;
+        for (int i = 0; i < len; i++){
+            float cq = (float)ph + 0.25f; if (cq >= 1.0f) cq -= 1.0f;
+            const float m = exp_tab(e, km * (1.0f - sin_turn(cq)));
+            float c0 = q0 + 0.25f; if (c0 >= 1.0f) c0 -= 1.0f;
+            float c1 = q1 + 0.25f; if (c1 >= 1.0f) c1 -= 1.0f;
+            const float car = (1.0f - fr) * sin_turn(c0) + fr * sin_turn(c1);
+            vb[i] += A * gm * m * car;
+            if (h1 != 0.0f || dh1 != 0.0f){ vb[i] += A * h1 * sin_turn(cq); h1 += dh1; }
+            A += da; fr += dfr; km += dkm; gm += dgm;
+            ph += inc; if (ph >= 1.0) ph -= 1.0;
+            q0 += i0; if (q0 >= 1.0f) q0 -= 1.0f;
+            q1 += i1; if (q1 >= 1.0f) q1 -= 1.0f;
+        }
+        v->cost += (float)C_MODFM;
+    } else if (e->o_shmode == 3){                     /* option: wavetables, one cycle of the PAF at centres 2^(i/4) */
+        const float cA = (float)ni + fr, cB = (float)ni + fr + dfr * (float)len;
+        const float pA = clampf(4.0f * log2f(fmaxf(cA, 1.0f)), 0.0f, 28.0f), pB = clampf(4.0f * log2f(fmaxf(cB, 1.0f)), 0.0f, 28.0f);
+        float pos = pA; const float dp = (pB - pA) / (float)len;
+        for (int i = 0; i < len; i++){
+            int ib = (int)pos; if (ib > 27) ib = 27;    /* the two tables either side of the centre, this sample */
+            const float wc = pos - (float)ib; const float *W0 = e->wt[ib], *W1 = e->wt[ib + 1];
+            const float x = (float)ph * (float)WT_N; const int j = (int)x; const float f = x - (float)j;
+            const float a0v = W0[j] + (W0[j + 1] - W0[j]) * f, a1v = W1[j] + (W1[j + 1] - W1[j]) * f;
+            vb[i] += A * (a0v + (a1v - a0v) * wc); pos += dp;
+            if (h1 != 0.0f || dh1 != 0.0f){ float c1f = (float)ph + 0.25f; if (c1f >= 1.0f) c1f -= 1.0f; vb[i] += A * h1 * sin_turn(c1f); h1 += dh1; }
+            A += da;
+            ph += inc; if (ph >= 1.0) ph -= 1.0;
+        }
+        v->cost += (float)C_WAVE;
+    } else for (int i = 0; i < len; i++){
+        const float sp = sin_turn((float)(ph * 0.5)), m = e->o_shmode == 1 ? rcp_tab(e, 1.0f + kk2 * sp * sp) : 1.0f / (1.0f + kk2 * sp * sp);
         float c0 = q0 + 0.25f; if (c0 >= 1.0f) c0 -= 1.0f;
         float c1 = q1 + 0.25f; if (c1 >= 1.0f) c1 -= 1.0f;
         const float car = (1.0f - fr) * sin_turn(c0) + fr * sin_turn(c1);
@@ -777,7 +862,7 @@ static void shimmer(rxy_engine *e, rxy_voice *v, int len){
     }
     v->pph = ph; v->lA = a1; v->lE *= dec;
     if (v->lE < (e->o_silent ? 1e-5f : 1e-9f)) v->lE = 0.0f;
-    v->cost += (float)C_PAF;
+    if (e->o_shmode < 2) v->cost += (float)(e->o_shmode == 1 ? C_PAF_TAB : C_PAF);
 }
 
 /* one block of one voice: strike + noise, the modes, Shimmer, the amp envelope */
@@ -810,7 +895,7 @@ static void voice_block(rxy_engine *e, rxy_voice *v, float *out, int len){
         for (int k = 0; k < sd->top; k++){
             float og = sd->og[k];
             const float b = any ? sd->b[k] : 0.0f;
-            sd->og[k] = sd->tog[k];
+            sd->og[k] = e->o_shmode == 4 ? sd->tog[k] * sd->shb[k] : sd->tog[k];
             float x = sd->x[k], y = sd->y[k];
             if (b == 0.0f && (x * x + y * y < stopE || (sd->rr[k] == 0.0f && og == 0.0f && sd->tog[k] == 0.0f))){
                 sd->x[k] = 0.0f; sd->y[k] = 0.0f;       /* rung out, or a mode no longer in use: stop it */
@@ -825,8 +910,9 @@ static void voice_block(rxy_engine *e, rxy_voice *v, float *out, int len){
             const float e2 = sd->e2[k];
             const int q15 = e->o_q15 && b == 0.0f && sd->th[k] >= e->q15th && e2 < 1.0f;   /* 700 Hz .. sr/6: above, x swings too wide for 16 bits */
             run++; v->cost += (float)(b != 0.0f ? C_MODE_IN : q15 ? C_MODE_Q15 : C_MODE);
+            const float tg = e->o_shmode == 4 ? sd->tog[k] * sd->shb[k] : sd->tog[k];   /* Shimmer as body boost */
             const float dg = sd->cull[k] ? -og / (float)len                /* the mode budget: faded out over this block */
-                                         : (sd->tog[k] * rN - og) / (float)len;   /* the block's decay rides on the gain ramp */
+                                         : (tg * rN - og) / (float)len;   /* the block's decay rides on the gain ramp */
             if (q15){
                 /* 16-bit emulation: the state scaled per block so its size sits near a quarter of full scale (block
                    floating point: a shift on the device), the coefficient in Q14, products rounded back to 16 bits */
@@ -889,6 +975,19 @@ void rxy_init(rxy_engine *e, float sample_rate){
     e->knob[RXY_ATTACK] = 0.0f; e->knob[RXY_DECAY] = 0.75f; e->knob[RXY_SUSTAIN] = 1.0f; e->knob[RXY_RELEASE] = 0.72f;
     e->knob[RXY_MODES] = 4.0f; e->knob[RXY_ROOT] = 1.0f;
     e->seed = 1234567u; e->lg = 1.0f; e->opos = RXY_BLOCK;
+    for (int i = 0; i <= 256; i++) e->rcp[i] = 1.0f / (1.0f + (float)i / 256.0f);
+    for (int i = 0; i <= 1024; i++) e->ext[i] = expf(-(float)i / 64.0f);
+    for (int i = 0; i < 29; i++){                     /* the PAF's harmonics (to the 127th) at centre c = 2^(i/4), k = 0.55 c */
+        const float c = exp2f((float)i / 4.0f), kk = 0.55f * c, q = 0.5f * kk * kk;
+        const int n = (int)floorf(c); const float fr = c - (float)n;
+        const float sq = sqrtf(1.0f + 2.0f * q), C = 1.0f / sq, rho = (1.0f + q - sq) / q;
+        float amp[128];
+        for (int h = 1; h < 128; h++) amp[h] = (1.0f - fr) * bell_h(C, rho, h, n) + fr * bell_h(C, rho, h, n + 1);
+        for (int j = 0; j <= WT_N; j++){ double sum = 0.0;
+            for (int h = 1; h < 128; h++) sum += amp[h] * cos(6.283185307179586 * (double)h * (double)(j % WT_N) / (double)WT_N);
+            e->wt[i][j] = (float)sum; }
+    }
+    for (int i = 0; i < RXY_VOICES; i++) for (int s = 0; s < 2; s++) for (int k = 0; k < M; k++) e->v[i].sl[s].shb[k] = 1.0f;
     { unsigned int sd = 987654321u; for (int i = 0; i < 4096; i++){ sd = sd * 1664525u + 1013904223u; e->ntab[i] = (float)((double)sd / 2147483648.0 - 1.0); } }
     e->rec = powf(10.0f, 1.0f / 20.0f * (float)RXY_BLOCK / (0.1f * sample_rate));   /* limiter recovery: ~1 dB / 100 ms */
     derive(e);

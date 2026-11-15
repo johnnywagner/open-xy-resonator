@@ -41,7 +41,8 @@ typedef enum {
     RXY_OPT_CACHE,       /* reuse bodies already built for the same knobs (note-on, sweeps) */
     RXY_OPT_SCANGLIDE,   /* Scan (knob and sweep) moves the mode gains in place: no crossfade, no second body */
     RXY_OPT_TYPEGLIDE,   /* Type and Bloom glide the modes in place: no crossfade, no second body */
-    RXY_OPT_SHIMMER,     /* Shimmer: 0 the PAF layer; 0.33 two harmonic oscillators; 0.5/0.67 four; 1 six */
+    RXY_OPT_SHIMMER,     /* Shimmer as, in eighths (round(7 v)): 0 PAF; 1 PAF with a reciprocal table; 2 ModFM;
+                            3 wavetable; 4 boost the body's own modes; 5, 6, 7: 2, 4, 6 harmonic oscillators */
     RXY_OPT_MOTIONTAB,   /* Ripple and Spin from tables, not pow/sin per mode */
     RXY_OPT_SILENT,      /* a voice with nothing left above -100 dB skips its work */
     RXY_OPT_SOFTCLIP,    /* a soft clip in place of the look-ahead limiter */
@@ -95,6 +96,7 @@ typedef struct {
     float gs[RXY_MAX_MODES];      /* each mode's strike gain when it was struck */
     float Scg;                    /* the Scan focus the glide gains are at */
     int   sgm;                    /* the glide gains still moving */
+    float shb[RXY_MAX_MODES];     /* Shimmer as body boost: each mode's gain from the formant */
     unsigned char cull[RXY_MAX_MODES];   /* mode budget: fade this mode out this block, then stop it */
 } rxy_slot;
 
@@ -137,7 +139,12 @@ typedef struct {
     int   o_lean, o_cache, o_scan, o_glide, o_shim, o_mtab, o_silent, o_soft;
     rxy_cached cache[8]; int cstamp;          /* bodies built lately, by the knobs they were built for */
     float rip_sh, rip_tab[257]; int rip_ok;
-    int   o_tab, o_shv, o_budget, o_q15, o_stab;
+    int   o_tab, o_shv, o_budget, o_q15, o_stab, o_shmode;
+    float rcp[257], ext[1025];                /* 1/x for x in [1, 2); exp(-x) for x in [0, 16] */
+#ifndef WT_N
+#define WT_N 512                              /* Shimmer wavetable length */
+#endif
+    float wt[29][WT_N + 1];                   /* Shimmer wavetables: one cycle at centres 2^(i/4), i = 0..28 */
     /* the body grid (RXY_OPT_BODYTAB): per Type x Bloom point, per mode: log ratio, gain, log ring share */
     int   gN;                                 /* modes the grid holds (0: not built) */
     float grid[21 * 17][3][RXY_MAX_MODES];
