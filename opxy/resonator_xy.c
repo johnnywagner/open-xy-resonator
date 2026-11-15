@@ -29,6 +29,30 @@
 #define STEAL_FADE   64                  /* samples a stolen voice fades out over */
 #define SCAN_TOP_MAX 24.0f               /* Scan's spotlight stops at 24x the note */
 
+/* Estimated OP-XY instructions per voice per 64-sample block, by part (README: from Hollow's counted table on the
+   Blackfin, which came out at 2-3 device cycles each). Only an estimate, to compare the toggles; the profiler decides. */
+#define C_BASE      300                  /* envelope, control */
+#define C_OUT       550                  /* output stage with the look-ahead limiter */
+#define C_OUT_SOFT  150                  /* output stage with the soft clip */
+#define C_MODE      650                  /* one magic-circle mode (9 a sample + set-up) */
+#define C_MODE_IN   800                  /* ... while the strike feeds it */
+#define C_PAF       6300                 /* the Shimmer PAF layer */
+#define C_ADD_SETUP 500                  /* Shimmer as oscillators: the per-block set-up (each oscillator costs C_MODE) */
+#define C_STRIKE    1500                 /* strike pulse and noise, while they last */
+#define C_SILENT    150                  /* a voice with nothing left to play */
+#define C_BUILD0    300                  /* building a body: fixed part */
+#define C_BUILD_K   230                  /*   per mode built (log/exp interpolation, spread, warp, spotlight) */
+#define C_TUNE_K    150                  /*   per mode tuned (catch stops) */
+#define C_GEO0      200                  /* a body's per-note geometry (fold, decays, angles): fixed part */
+#define C_GEO_K     300                  /*   per mode */
+#define C_CACHE_HIT 300                  /* copying a cached body */
+#define C_RIP_K     250                  /* Ripple per mode per block (pow, cos) */
+#define C_RIP_K_TAB 60                   /*   from a table */
+#define C_SPIN_K    100                  /* Spin per mode per block (sin) */
+#define C_SPIN_K_TAB 40                  /*   from a table */
+#define C_WHOOP_K   90                   /* Whoop per mode per block */
+#define C_SCANG_K   120                  /* Scan glide: new spotlight gains, per mode, when the focus moves */
+
 /* overtone ratios of the six bodies (modes 1..12 as in the mockup; 13..32 their physical continuation) */
 static const float V2_RATIO[RXY_BODIES][RXY_MAX_MODES] = {
     { 1.0f, 1.17f, 1.33f, 1.49f, 1.64f, 1.79f, 1.93f, 2.07f, 2.2f, 2.33f, 2.46f, 2.58f, 2.696f, 2.809f, 2.919f, 3.025f, 3.128f, 3.228f, 3.325f, 3.419f, 3.51f, 3.598f, 3.684f, 3.767f, 3.848f, 3.926f, 4.002f, 4.076f, 4.147f, 4.216f, 4.283f, 4.348f },
@@ -150,7 +174,13 @@ static void tune_body(rxy_body *s, float u){
 
 /* ---------------------------------------------------------------------------------------------------- */
 /* a body: Type (between two of the six), Bloom (spread and warp), Scan's spotlight, then Tune */
-static void build_body(rxy_body *s, float typePos, float bloom, float scan, float tune, int modes){
+static void spot_core(float top, float scan, float *R, float *wd){
+    *R = powf(top, 0.93f * scan);
+    *wd = clampf(0.3f * log2f(fmaxf(1.05f, top)), 0.09f, 0.5f);
+}
+/* a body: Type (between two of the six), Bloom (spread and warp), Scan's spotlight, then Tune. lean: only the modes
+   in use are worked out (the rest are never read). Returns how many modes it worked out. */
+static int build_body(rxy_body *s, float typePos, float bloom, float scan, float tune, int modes, int lean){
     const float pos = clampf(typePos, 0.0f, (float)(NB - 1));
     const int i = pos >= NB - 1 ? NB - 2 : (int)pos;
     const float f = pos - (float)i;
@@ -159,32 +189,32 @@ static void build_body(rxy_body *s, float typePos, float bloom, float scan, floa
     const float wp = (wv - 0.5f) * 3.0f;                                          /* Warp -1.5 .. 1.5 */
     const int count = modes < 1 ? 1 : modes > M ? M : modes;
     const int N = count < 2 ? 2 : count;
+    const int kmax = lean ? N : M;
     float r[M], g[M];
-    for (int k = 0; k < M; k++){
+    for (int k = 0; k < kmax; k++){
         r[k] = expf((1.0f - f) * logf(V2_RATIO[i][k]) + f * logf(V2_RATIO[i + 1][k]));
         g[k] = (1.0f - f) * V2_GAIN[i][k] + f * V2_GAIN[i + 1][k];
         const int rk = k < 2 ? k : 2;
         s->tmul[k] = expf((1.0f - f) * logf(V2_RING[i][rk]) + f * logf(V2_RING[i + 1][rk]));
     }
-    for (int k = 1; k < M; k++) r[k] = 1.0f + (r[k] - 1.0f) * sp;
+    for (int k = 1; k < kmax; k++) r[k] = 1.0f + (r[k] - 1.0f) * sp;
     if (fabsf(wp) > 1e-4f && N > 2){                    /* the gaps re-weighted low to high, the span kept */
         float gap[M], sum = 0.0f; const float top = r[N - 1];
-        for (int k = 1; k < M; k++){
+        for (int k = 1; k < kmax; k++){
             const float u = fminf(1.0f, (float)(k - 1) / (float)(N - 2));
             gap[k] = (r[k] - r[k - 1]) * expf(wp * (2.0f * u - 1.0f));
             if (k < N) sum += gap[k];
         }
         const float sc = (top - 1.0f) / sum;
-        for (int k = 1; k < M; k++) r[k] = r[k - 1] + gap[k] * sc;
+        for (int k = 1; k < kmax; k++) r[k] = r[k - 1] + gap[k] * sc;
     }
     /* Scan: a spotlight in log frequency at top^(0.93 scan), the fundamental kept a little */
     const float top0 = r[count - 1 < 1 ? 1 : count - 1], top = fminf(top0, SCAN_TOP_MAX);
-    const float R = powf(top, 0.93f * scan);
-    const float wd = clampf(0.3f * log2f(fmaxf(1.05f, top)), 0.09f, 0.5f);
+    float R, wd; spot_core(top, scan, &R, &wd);
     float e = 0.0f;
     for (int k = 0; k < M; k++){
-        s->ratio[k] = r[k];
         float gk = 0.0f;
+        if (k < kmax){ s->ratio[k] = r[k]; s->rb[k] = r[k]; s->gb[k] = g[k]; }
         if (k < count){
             const float q = log2f(r[k] / R) / wd;
             gk = g[k] * (0.04f + expf(-q * q) + (k == 0 ? 0.12f : 0.0f));
@@ -193,8 +223,20 @@ static void build_body(rxy_body *s, float typePos, float bloom, float scan, floa
     }
     const float norm = 1.0f / sqrtf(e + 1e-6f);
     for (int k = 0; k < M; k++) s->gain[k] *= norm;
-    s->used = count;
+    s->used = count; s->spTop = top;
     tune_body(s, tune);
+    return kmax;
+}
+/* the strike gains a body would have with Scan's focus at scan (its spotlight alone recomputed) */
+static void spot_gains(const rxy_body *s, float scan, float *out){
+    float R, wd; spot_core(s->spTop, scan, &R, &wd);
+    float e = 0.0f;
+    for (int k = 0; k < s->used; k++){
+        const float q = log2f(s->rb[k] / R) / wd;
+        out[k] = s->gb[k] * (0.04f + expf(-q * q) + (k == 0 ? 0.12f : 0.0f)); e += out[k] * out[k];
+    }
+    const float norm = 1.0f / sqrtf(e + 1e-6f);
+    for (int k = 0; k < s->used; k++) out[k] *= norm;
 }
 
 /* ---------------------------------------------------------------------------------------------------- */
@@ -256,6 +298,10 @@ static void derive(rxy_engine *e){
     e->scan = e->scanK <= 0.5f ? e->scanK / 0.5f : 1.0f;          /* where a note's spotlight starts */
     int m = (int)lrintf(K[RXY_MODES]); e->modes = m < 1 ? 1 : m > M ? M : m;
     { const float r = clampf(K[RXY_ROOT], 0.0f, 1.0f); e->root = r * r; }   /* squared: an even fade by ear; 1 is exactly as designed */
+    e->o_lean = K[RXY_OPT_LEANBUILD] > 0.5f; e->o_cache = K[RXY_OPT_CACHE] > 0.5f; e->o_scan = K[RXY_OPT_SCANGLIDE] > 0.5f;
+    e->o_glide = K[RXY_OPT_TYPEGLIDE] > 0.5f; e->o_mtab = K[RXY_OPT_MOTIONTAB] > 0.5f; e->o_silent = K[RXY_OPT_SILENT] > 0.5f;
+    e->o_soft = K[RXY_OPT_SOFTCLIP] > 0.5f;
+    e->o_shim = K[RXY_OPT_SHIMMER] < 0.25f ? 0 : K[RXY_OPT_SHIMMER] < 0.75f ? 4 : 6;
     /* Shimmer's bright strike: a harder mallet, brighter and stronger strike noise */
     if (e->paf > 0.005f){ e->stiff = 0.6f + 0.4f * e->paf; e->color = 0.6f + 0.4f * e->paf; e->noise = 0.08f + 0.22f * e->paf; }
     else { e->stiff = 0.6f; e->color = 0.6f; e->noise = 0.08f; }
@@ -263,9 +309,20 @@ static void derive(rxy_engine *e){
 
 /* ---------------------------------------------------------------------------------------------------- */
 /* a slot's body from the knobs now, but its own Bloom, Type and Scan focus */
-static void slot_build(rxy_engine *e, rxy_slot *sd){
-    build_body(&sd->body, sd->Y, sd->T, sd->Sc, e->tune, e->modes);
+static float slot_build(rxy_engine *e, rxy_slot *sd){
     sd->geo = 0;
+    if (e->o_cache){                                   /* the same knobs as a body built lately: copy it */
+        for (int j = 0; j < 8; j++){ rxy_cached *c = &e->cache[j];
+            if (c->ok && c->Y == sd->Y && c->T == sd->T && c->Sc == sd->Sc && c->tune == e->tune && c->modes == e->modes && c->lean == e->o_lean){
+                sd->body = c->body; c->stamp = ++e->cstamp; return C_CACHE_HIT; } }
+    }
+    const int it = build_body(&sd->body, sd->Y, sd->T, sd->Sc, e->tune, e->modes, e->o_lean);
+    if (e->o_cache){                                   /* keep it, in place of the one used longest ago */
+        int o = 0; for (int j = 1; j < 8; j++) if (!e->cache[j].ok || (e->cache[o].ok && e->cache[j].stamp < e->cache[o].stamp)) o = j;
+        rxy_cached *c = &e->cache[o]; c->ok = 1; c->Y = sd->Y; c->T = sd->T; c->Sc = sd->Sc; c->tune = e->tune; c->modes = e->modes;
+        c->lean = e->o_lean; c->stamp = ++e->cstamp; c->body = sd->body;
+    }
+    return (float)(C_BUILD0 + C_BUILD_K * it + C_TUNE_K * sd->body.used);
 }
 
 /* the amplitude^2 a mode holds (its y would swing this far) */
@@ -310,6 +367,7 @@ static void slot_geometry(rxy_engine *e, rxy_voice *v, rxy_slot *sd){
     }
     for (int k = used; k < M; k++){ sd->b[k] = 0.0f; sd->gw[k] = 0.0f; sd->rr[k] = 0.0f; }
     sd->geo = 1;
+    v->cost += (float)(C_GEO0 + C_GEO_K * used);
 }
 
 /* tune: each slot's gains from the crossfade weight; a new body is brought in (struck, if the note is ringing) */
@@ -328,7 +386,7 @@ static void tune_voice(rxy_engine *e, rxy_voice *v){
         int fresh = 0, inject = 0;
         if (sd->bt != sd->id){                         /* this slot now holds another body */
             sd->bt = sd->id; fresh = 1;
-            memset(sd->x, 0, sizeof sd->x); memset(sd->y, 0, sizeof sd->y); memset(sd->og, 0, sizeof sd->og); sd->top = 0;
+            memset(sd->x, 0, sizeof sd->x); memset(sd->y, 0, sizeof sd->y); memset(sd->og, 0, sizeof sd->og); sd->top = 0; sd->Scg = sd->Sc;
             if (v->t > 0 && v->pI >= v->pN){ inject = 1; sd->fin = FIN; }   /* a ringing note: as if struck with the rest */
             else sd->fin = 0;
         }
@@ -337,10 +395,11 @@ static void tune_voice(rxy_engine *e, rxy_voice *v){
         const int used = s->used, oldtop = sd->top;
         for (int k = used; k < M; k++){ sd->tog[k] = 0.0f; sd->g[k] = 0.0f; sd->ftg[k] = 0.0f; }
         for (int k = 0; k < used; k++){
-            const float ogn = w * sd->gw[k], og = k == 0 ? ogn * e->root : ogn;   /* Root: the fundamental's level (only what is heard) */
+            if (fresh || k >= oldtop){ sd->sg[k] = sd->sgt[k] = 1.0f; sd->gs[k] = s->gain[k]; }   /* struck as built */
+            const float ogn = w * sd->gw[k] * sd->sg[k], og = k == 0 ? ogn * e->root : ogn;   /* Root: the fundamental's level (only what is heard) */
             sd->tth[k] = sd->tb[k];                    /* Whoop (motion) re-aims it each block */
             if (k == 0 && slot == v->act) v->lT = sd->ring[0];
-            sd->ogu[k] = k == 0 ? sd->gw[k] * e->root : sd->gw[k];
+            sd->ogu[k] = k == 0 ? sd->gw[k] * sd->sg[k] * e->root : sd->gw[k] * sd->sg[k];
             sd->ftg[k] = og;
             sd->tog[k] = sd->fin > 0 ? og * (1.0f - (float)sd->fin / FIN) : og;
             sd->g[k] = s->gain[k] * ogn;                 /* the level make-up ignores Root, so the overtones stay put */
@@ -358,7 +417,7 @@ static void tune_voice(rxy_engine *e, rxy_voice *v){
 static void begin_xfade(rxy_engine *e, rxy_voice *v, float T, float Q, float Sc, float Y, float xfT){
     rxy_slot *a = &v->sl[v->act], *o = &v->sl[1 - v->act];
     o->T = T; o->Q = Q; o->Sc = Sc; o->Y = Y; o->id = ++e->sid; o->has = 1;
-    slot_build(e, o);
+    v->cost += slot_build(e, o);
     v->xing = 1; v->xf = 0.002f; v->xfT = xfT;
     tune_voice(e, v);
     float eo = 0.0f, ei = 0.0f;
@@ -376,7 +435,7 @@ static void start_voice(rxy_engine *e, rxy_voice *v, int note, float vel){
         memset(sd->x, 0, sizeof sd->x); memset(sd->y, 0, sizeof sd->y); }
     rxy_slot *s0 = &v->sl[0];
     s0->T = e->stretch; s0->Q = e->scanK; s0->Sc = scan_at(e->scanK, 0.0f); s0->Y = e->typePos;
-    s0->id = ++e->sid; s0->has = 1; slot_build(e, s0);
+    s0->id = ++e->sid; s0->has = 1; v->cost += slot_build(e, s0);
     v->env = 0.0f; v->stage = 1;
     tune_voice(e, v);
     for (int s = 0; s < 2; s++) memcpy(v->sl[s].og, v->sl[s].tog, sizeof v->sl[s].og);   /* a new note starts on its targets */
@@ -395,9 +454,42 @@ static void start_voice(rxy_engine *e, rxy_voice *v, int note, float vel){
     v->nC = 1.0f - expf(-TWO_PI * (400.0f * powf(45.0f, e->color)) / sr); v->nLp = 0.0f;
     v->lE = 1.0f; v->lA = 0.0f; v->pph = 0.0; v->lu = e->paf; v->lgate = e->paf > 0.005f ? 1.0f : 0.0f;
     v->lcset = 0; v->lk2 = 0.0f;
+    for (int j = 0; j < 8; j++){ v->ah[j] = 0; v->aog[j] = 0.0f; }
 }
 
 /* ---------------------------------------------------------------------------------------------------- */
+/* the other slot has faded out completely (the end of the last crossfade takes one block to fade its trace) */
+static int slot_quiet(const rxy_slot *sd){ for (int k = 0; k < sd->top; k++) if (sd->og[k] != 0.0f || sd->tog[k] != 0.0f) return 0; return 1; }
+
+/* Gain glide: the slot's output gains moved so its modes sound as if struck with the gains of its body at Scan
+   focus Sc (relative to the gains they were struck with), at the same overall energy as now. */
+static void glide_gains(rxy_voice *v, rxy_slot *sd, float Sc){
+    float tg[M], r[M], eo = 0.0f, en = 0.0f;
+    const int used = sd->body.used;
+    spot_gains(&sd->body, Sc, tg);
+    for (int k = 0; k < used; k++){
+        r[k] = sd->gs[k] > 1e-9f ? tg[k] / sd->gs[k] : 0.0f;
+        const float a2 = mode_a2(sd, k) * sd->gw[k] * sd->gw[k];
+        eo += a2 * sd->sg[k] * sd->sg[k]; en += a2 * r[k] * r[k];
+    }
+    const float nrm = en > 1e-20f && eo > 1e-20f ? sqrtf(eo / en) : 1.0f;
+    for (int k = 0; k < used; k++) sd->sgt[k] = r[k] * nrm;
+    sd->Scg = Sc; sd->sgm = 1;
+    v->cost += (float)(C_SCANG_K * used);
+}
+
+/* the gains step a quarter of the way to their targets each block (~5 ms): a detent's jump is heard as a glide */
+static int glide_step(rxy_voice *v, rxy_slot *sd){
+    if (!sd->sgm) return 0;
+    int moving = 0;
+    for (int k = 0; k < sd->body.used; k++){
+        const float d = sd->sgt[k] - sd->sg[k];
+        if (fabsf(d) > 1e-4f * fabsf(sd->sgt[k]) + 1e-7f){ sd->sg[k] += 0.25f * d; moving = 1; } else sd->sg[k] = sd->sgt[k];
+    }
+    sd->sgm = moving; v->cost += (float)(30 * sd->body.used);
+    return 1;
+}
+
 /* per block: crossfades running or starting */
 static void glide(rxy_engine *e, int n){
     for (int i = 0; i < RXY_VOICES; i++){
@@ -408,18 +500,36 @@ static void glide(rxy_engine *e, int n){
             v->xf += (float)n / (v->xfT * e->sr);
             if (v->xf >= 1.0f){ v->sl[v->act].has = 0; v->act = 1 - v->act; v->xing = 0; v->xf = 0.0f; }
             tune_voice(e, v);
-        } else {
-            const rxy_slot *a = &v->sl[v->act];
-            if (fabsf(e->stretch - a->T) > 0.004f || fabsf(e->scanK - a->Q) > 0.004f || fabsf(e->typePos - a->Y) > 0.004f)
+        } else if (slot_quiet(&v->sl[1 - v->act])){    /* wait for the last crossfade's trace to fade before reusing its slot */
+            rxy_slot *a = &v->sl[v->act];
+            const int typeMoved = fabsf(e->stretch - a->T) > 0.004f || fabsf(e->typePos - a->Y) > 0.004f;
+            const int scanMoved = fabsf(e->scanK - a->Q) > 0.004f;
+            if (e->o_glide && typeMoved){              /* Type/Bloom glide: the body rebuilt in place, the modes slide there */
+                a->T = e->stretch; a->Y = e->typePos;
+                v->cost += slot_build(e, a);
+                tune_voice(e, v);                      /* new frequencies and decays (geometry) */
+                glide_gains(v, a, e->o_scan ? a->Scg : a->Sc);
+            }
+            if (e->o_scan && scanMoved) a->Q = e->scanK; /* Scan glide: the gains follow below, no crossfade */
+            if ((!e->o_glide && typeMoved) || (!e->o_scan && scanMoved))
                 begin_xfade(e, v, e->stretch, e->scanK, scan_at(e->scanK, t), e->typePos, XF_TIME);
         }
-        if (!v->xing){                                 /* Scan's sweep: a crossfade each time the focus moves 0.03 */
+        if (e->o_scan){                                /* Scan glide: each slot's gains follow the focus, every block */
+            const float Sc = scan_at(e->scanK, t);
+            for (int s = 0; s < 2; s++){ rxy_slot *sd = &v->sl[s];
+                if (sd->has && fabsf(Sc - sd->Scg) > 1e-4f) glide_gains(v, sd, Sc); }
+        }
+        else if (!v->xing && slot_quiet(&v->sl[1 - v->act])){   /* Scan's sweep: a crossfade each time the focus moves 0.03 */
             const rxy_slot *a = &v->sl[v->act];
             const float tau = sweep_tau(a->Q);
             if (tau < INFINITY){
                 const float Sc = scan_at(a->Q, t);
                 if (fabsf(Sc - a->Sc) > 0.03f) begin_xfade(e, v, a->T, a->Q, Sc, a->Y, fminf(XF_TIME, fmaxf(0.02f, tau * 0.25f)));
             }
+        }
+        if (e->o_scan || e->o_glide){                  /* the glides' gains moving toward their targets */
+            int mv = 0; for (int s = 0; s < 2; s++) if (v->sl[s].has) mv |= glide_step(v, &v->sl[s]);
+            if (mv && !v->xing) tune_voice(e, v);
         }
     }
 }
@@ -433,23 +543,38 @@ static void motion(rxy_engine *e){
     const spin_c sc = spin_consts(e->spin);
     if (rp){ const float u = e->ripple; r_sh = 1.0f + 5.0f * powf(u, 0.7f); r_mean = ripple_mean(r_sh); r_rate = ripple_rate(u);
              r_d = fmaxf(1.0f - powf(10.0f, -30.0f * powf(u, 0.45f) / 20.0f), 0.45f + 0.55f * u); }
+    if (rp && e->o_mtab && (!e->rip_ok || e->rip_sh != r_sh)){   /* Ripple's flash shape, once per setting */
+        for (int i = 0; i <= 256; i++) e->rip_tab[i] = powf(0.5f + 0.5f * cosf(TWO_PI * (float)i / 256.0f), r_sh);
+        e->rip_sh = r_sh; e->rip_ok = 1;
+    }
+    const float ck = (float)(wh ? C_WHOOP_K : 0) + (float)(sp ? (e->o_mtab ? C_SPIN_K_TAB : C_SPIN_K) : 0) + (float)(rp ? (e->o_mtab ? C_RIP_K_TAB : C_RIP_K) : 0);
     for (int i = 0; i < RXY_VOICES; i++){
         rxy_voice *v = &e->v[i];
         if (!v->on) continue;
         const double t = (double)v->t / sr;
         const float wf = wh ? whoop_factor(e->whoop, (float)fmin(t, 10.0)) : 1.0f;
+        const float spt = turns(sc.rate, t), rpt = turns(r_rate, t);
         for (int s = 0; s < 2; s++){
             rxy_slot *sd = &v->sl[s]; if (!sd->has) continue;
             const int n = sd->body.used;
             for (int k = 0; k < sd->body.used; k++){
                 if (sd->rr[k] == 0.0f) continue;
+                v->cost += ck;
                 if (wh) sd->tth[k] = TWO_PI * fminf(0.45f * sr, sd->f[k] * wf) / sr;
                 if ((sp || rp) && sd->fin == 0){
                     float lv = 1.0f;
-                    if (sp) lv *= spin_level(&sc, k, t);
+                    if (sp){
+                        if (e->o_mtab){ float q = spt - sc.ph * (float)k / TWO_PI; q -= floorf(q);
+                            lv *= (1.0f - sc.d * (0.5f + 0.5f * sin_turn(q))) / (1.0f - 0.5f * sc.d); }
+                        else lv *= spin_level(&sc, k, t);
+                    }
                     if (rp){
                         const float d = r_d * (k == 0 ? 0.5f : 1.0f);
-                        const float w = powf(0.5f + 0.5f * cosf(TWO_PI * (turns(r_rate, t) - (float)k / (float)(n > 2 ? n : 2))), r_sh);
+                        float w;
+                        if (e->o_mtab){ float q = rpt - (float)k / (float)(n > 2 ? n : 2); q -= floorf(q);
+                            const float xq = q * 256.0f; const int iq = (int)xq; const float fq = xq - (float)iq;
+                            w = e->rip_tab[iq] + (e->rip_tab[iq + 1] - e->rip_tab[iq]) * fq; }
+                        else w = powf(0.5f + 0.5f * cosf(TWO_PI * (turns(r_rate, t) - (float)k / (float)(n > 2 ? n : 2))), r_sh);
                         lv *= ((1.0f - d) + d * w) / ((1.0f - d) + d * r_mean);
                     }
                     sd->tog[k] = sd->ftg[k] * lv;
@@ -467,6 +592,58 @@ static float shimmer_h1(float kk2, int n, float fr){
     const float a = C * (powf(rho, (float)(n - 1)) + powf(rho, (float)(n + 1)));
     const float b = C * (powf(rho, (float)n) + powf(rho, (float)(n + 2)));
     return (1.0f - fr) * a + fr * b;
+}
+/* PAF bell harmonic h of carrier n (q = k^2/2): C (rho^|h-n| + rho^(h+n)) */
+static float bell_h(float C, float rho, int h, int n){
+    const int d = h > n ? h - n : n - h;
+    return C * (powf(rho, (float)d) + powf(rho, (float)(h + n)));
+}
+/* the harmonic amplitudes of the formant at centre ni + fr, sharpness kk2, level A: the H harmonics around it,
+   tapered to 0 at W = H/2 harmonics from the centre (so one can leave the set without a click), scaled to the
+   PAF's whole energy */
+static void add_amps(const rxy_engine *e, int H, int ni, float fr, float kk2, float A, int h0, float *amp){
+    const float q = 0.5f * kk2;
+    float C, rho;
+    if (q < 1e-6f){ C = 1.0f; rho = 0.0f; } else { const float sq = sqrtf(1.0f + 2.0f * q); C = 1.0f / sq; rho = (1.0f + q - sq) / q; }
+    const float c = (float)ni + fr, W = 0.5f * (float)H;
+    float ek = 0.0f, et = 0.0f;
+    for (int j = 0; j < H; j++){
+        const int h = h0 + j;
+        if (h < 1){ amp[j] = 0.0f; continue; }
+        float a = (1.0f - fr) * bell_h(C, rho, h, ni) + fr * bell_h(C, rho, h, ni + 1);
+        if (h == 1) a *= e->root;
+        et += a * a;
+        a *= clampf(W - fabsf((float)h - c), 0.0f, 1.0f);
+        ek += a * a; amp[j] = a;
+    }
+    /* the rest of the PAF's energy, outside the set (rho^d falls fast) */
+    for (int h = h0 + H; h < h0 + H + 24; h++){ const float a = (1.0f - fr) * bell_h(C, rho, h, ni) + fr * bell_h(C, rho, h, ni + 1); et += a * a; }
+    for (int h = 1; h < h0; h++){ float a = (1.0f - fr) * bell_h(C, rho, h, ni) + fr * bell_h(C, rho, h, ni + 1); if (h == 1) a *= e->root; et += a * a; }
+    const float nrm = ek > 1e-20f ? A * sqrtf(et / ek) : 0.0f;
+    for (int j = 0; j < H; j++) amp[j] *= nrm;
+}
+/* Shimmer as oscillators: each harmonic a sine locked to the note's phase, its level ramped across the block. On
+   the device each is a magic-circle oscillator like a mode (costed so); here phase counters keep it exact. */
+static void shimmer_add(rxy_engine *e, rxy_voice *v, int len, int ni, float fr0, float fr1, float k0, float k1,
+                        float A0, float A1, double ph, double inc){
+    const int H = e->o_shim, h0 = ni - (H / 2 - 1);
+    float am0[8], am1[8];
+    add_amps(e, H, ni, fr0, k0, A0, h0, am0);
+    add_amps(e, H, ni, fr1, k1, A1, h0, am1);
+    float *vb = e->vb;
+    for (int j = 0; j < H; j++){
+        const int h = h0 + j;
+        if (h < 1 || (am0[j] == 0.0f && am1[j] == 0.0f)) continue;
+        double p = ph * h; p -= floor(p);
+        float qh = (float)p; const float ih = (float)(inc * h - floor(inc * h));
+        float a = am0[j]; const float da = (am1[j] - am0[j]) / (float)len;
+        for (int i = 0; i < len; i++){
+            float cq = qh + 0.25f; if (cq >= 1.0f) cq -= 1.0f;
+            vb[i] += a * sin_turn(cq); a += da;
+            qh += ih; if (qh >= 1.0f) qh -= 1.0f;
+        }
+    }
+    v->cost += (float)(C_ADD_SETUP + C_MODE * H);
 }
 /* the Shimmer layer: a phase-aligned formant over the note's harmonics, steered by Scan, Ripple, Spin, Whoop */
 static void shimmer(rxy_engine *e, rxy_voice *v, int len){
@@ -516,6 +693,13 @@ static void shimmer(rxy_engine *e, rxy_voice *v, int len){
     const float kk2t = kk * kk, kk20 = v->lk2 > 0.0f ? v->lk2 : kk2t, dkk2 = (kk2t - kk20) / (float)len;
     float kk2 = kk20; v->lk2 = kk2t;
     float *vb = e->vb;
+    if (e->o_shim){                                   /* option: the same formant as H harmonic oscillators */
+        shimmer_add(e, v, len, ni, fr, fr + dfr * (float)len, kk20, kk2t, a0, a1, ph, inc);
+        ph += inc * (double)len; ph -= floor(ph);
+        v->pph = ph; v->lA = a1; v->lE *= dec;
+        if (v->lE < (e->o_silent ? 1e-5f : 1e-9f)) v->lE = 0.0f;
+        return;
+    }
     /* Root below 99: the layer's own fundamental scaled with it. With q = k^2/2 the bell is
        C (1 + 2 sum rho^j cos j theta), C = 1/sqrt(1 + 2q), rho = (1 + q - sqrt(1 + 2q)) / q, so carrier n puts
        C (rho^(n-1) + rho^(n+1)) on the fundamental, in phase with cos(2 pi ph). */
@@ -537,7 +721,8 @@ static void shimmer(rxy_engine *e, rxy_voice *v, int len){
         q1 += i1; if (q1 >= 1.0f) q1 -= 1.0f;
     }
     v->pph = ph; v->lA = a1; v->lE *= dec;
-    if (v->lE < 1e-9f) v->lE = 0.0f;
+    if (v->lE < (e->o_silent ? 1e-5f : 1e-9f)) v->lE = 0.0f;
+    v->cost += (float)C_PAF;
 }
 
 /* one block of one voice: strike + noise, the modes, Shimmer, the amp envelope */
@@ -553,7 +738,10 @@ static void voice_block(rxy_engine *e, rxy_voice *v, float *out, int len){
         rxy_slot *sd = &v->sl[s];
         if (sd->fin > 0){ sd->fin--; const float a = 1.0f - (float)sd->fin / FIN; for (int k = 0; k < sd->body.used; k++) sd->tog[k] = sd->ftg[k] * a; }
     }
-    int any = 0;
+    int any = 0, run = 0;
+    const float stopE = e->o_silent ? 1e-9f : 1e-14f;
+    v->cost += (float)(C_BASE + (e->o_soft ? C_OUT_SOFT : C_OUT));
+    if (v->pI < v->pN || v->nA > 1e-6f) v->cost += (float)C_STRIKE;
     for (int i = 0; i < len; i++){
         float x = 0.0f;
         if (v->pI < v->pN){ x = v->pA * sinf(PI_F * ((float)v->pI + 0.5f) / (float)v->pN); v->pI++; }
@@ -567,7 +755,7 @@ static void voice_block(rxy_engine *e, rxy_voice *v, float *out, int len){
             const float b = any ? sd->b[k] : 0.0f;
             sd->og[k] = sd->tog[k];
             float x = sd->x[k], y = sd->y[k];
-            if (b == 0.0f && (x * x + y * y < 1e-14f || (sd->rr[k] == 0.0f && og == 0.0f && sd->tog[k] == 0.0f))){
+            if (b == 0.0f && (x * x + y * y < stopE || (sd->rr[k] == 0.0f && og == 0.0f && sd->tog[k] == 0.0f))){
                 sd->x[k] = 0.0f; sd->y[k] = 0.0f;       /* rung out, or a mode no longer in use: stop it */
                 continue;
             }
@@ -578,6 +766,7 @@ static void voice_block(rxy_engine *e, rxy_voice *v, float *out, int len){
                 x = re * sd->ch[k] + y * 0.5f * sd->e2[k];
             }
             const float e2 = sd->e2[k];
+            run++; v->cost += (float)(b != 0.0f ? C_MODE_IN : C_MODE);
             const float dg = (sd->tog[k] * rN - og) / (float)len;   /* the block's decay rides on the gain ramp */
             if (b != 0.0f){
                 const float bl = b * sd->ch[k];
@@ -591,7 +780,13 @@ static void voice_block(rxy_engine *e, rxy_voice *v, float *out, int len){
     if (((e->paf > 0.005f || v->lgate > 0.0f) && v->lE > 0.0f) || v->lA != 0.0f) shimmer(e, v, len);
     else if (v->lE > 0.0f){                            /* off: its level still follows the body, for when it is turned up */
         v->lE *= expf(-6.9078f * (float)len / (fmaxf(0.05f, v->lT > 0.0f ? v->lT : 2.0f) * sr));
-        if (v->lE < 1e-9f) v->lE = 0.0f;
+        if (v->lE < (e->o_silent ? 1e-5f : 1e-9f)) v->lE = 0.0f;
+    }
+    /* option: a voice with nothing left to sound ends now, whatever its envelope (it could only play silence) */
+    if (e->o_silent && !run && !any && v->lA == 0.0f && v->lE == 0.0f && !v->fade && v->pI >= v->pN && v->nA <= 1e-6f
+        && v->sl[0].fin == 0 && v->sl[1].fin == 0){
+        v->on = 0; v->cost += (float)C_SILENT - (float)(C_BASE + (e->o_soft ? C_OUT_SOFT : C_OUT));
+        return;
     }
     for (int i = 0; i < len; i++){
         if (v->stage == 1){ v->env += atkInc; if (v->env >= 1.0f){ v->env = 1.0f; v->stage = 2; } }
@@ -665,8 +860,11 @@ static void render_block(rxy_engine *e){
     if (e->dirty){                                     /* Tune or Modes moved: the ringing bodies rebuilt; Whoop, Spin or
                                                           Ripple moved: their gains and pitch set afresh (motion takes over) */
         for (int i = 0; i < RXY_VOICES; i++){ rxy_voice *v = &e->v[i]; if (!v->on) continue;
-            if (e->dirty > 1) for (int s = 0; s < 2; s++) if (v->sl[s].has) slot_build(e, &v->sl[s]);
-            tune_voice(e, v); }
+            if (e->dirty > 1) for (int s = 0; s < 2; s++) if (v->sl[s].has) v->cost += slot_build(e, &v->sl[s]);
+            tune_voice(e, v);
+            if (e->dirty > 1 && e->o_scan){            /* Scan glide: the rebuilt bodies' gains back to the current focus */
+                for (int s = 0; s < 2; s++) if (v->sl[s].has) glide_gains(v, &v->sl[s], v->sl[s].Scg);
+            } }
         e->dirty = 0;
     }
     glide(e, n);
@@ -674,6 +872,16 @@ static void render_block(rxy_engine *e){
     memset(blk, 0, sizeof(float) * n);
     for (int i = 0; i < RXY_VOICES; i++) if (e->v[i].on) voice_block(e, &e->v[i], blk, n);
     /* output gain, then the limiter one block behind: below -1 dBFS it does nothing */
+    if (e->o_soft){                                    /* option: a soft knee, no look-ahead (the delay kept to line up):
+                                                          untouched below 0.6, bending smoothly to a ceiling at -1 dBFS */
+        const float T = 0.6f, w = 2.0f * (LIM_THR - T);
+        for (int i = 0; i < n; i++){
+            const float x = e->dl[i], ax = fabsf(x), t = ax - T;
+            const float y = t <= 0.0f ? ax : t < w ? T + t - t * t / (2.0f * w) : LIM_THR;
+            e->dl[i] = blk[i] * OUT_GAIN; blk[i] = x < 0.0f ? -y : y;
+        }
+        e->lg = 1.0f; return;
+    }
     float pn = 0.0f, pd = 0.0f;
     for (int i = 0; i < n; i++){ const float x = blk[i] * OUT_GAIN; e->nx[i] = x; pn = fmaxf(pn, fabsf(x)); }
     for (int i = 0; i < n; i++) pd = fmaxf(pd, fabsf(e->dl[i]));

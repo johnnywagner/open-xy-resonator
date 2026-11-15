@@ -398,6 +398,9 @@ static void start_voice(res_engine *e, res_voice *v, int note, float vel){
 }
 
 /* ---------------------------------------------------------------------------------------------------- */
+/* the other slot has faded out completely (the end of the last crossfade takes one block to fade its trace) */
+static int slot_quiet(const res_slot *sd){ for (int k = 0; k < sd->top; k++) if (sd->og[k] != 0.0f || sd->tog[k] != 0.0f) return 0; return 1; }
+
 /* per block: crossfades running or starting */
 static void glide(res_engine *e, int n){
     for (int i = 0; i < RES_VOICES; i++){
@@ -408,12 +411,12 @@ static void glide(res_engine *e, int n){
             v->xf += (float)n / (v->xfT * e->sr);
             if (v->xf >= 1.0f){ v->sl[v->act].has = 0; v->act = 1 - v->act; v->xing = 0; v->xf = 0.0f; }
             tune_voice(e, v);
-        } else {
+        } else if (slot_quiet(&v->sl[1 - v->act])){    /* wait for the last crossfade's trace to fade before reusing its slot */
             const res_slot *a = &v->sl[v->act];
             if (fabsf(e->stretch - a->T) > 0.004f || fabsf(e->scanK - a->Q) > 0.004f || fabsf(e->typePos - a->Y) > 0.004f)
                 begin_xfade(e, v, e->stretch, e->scanK, scan_at(e->scanK, t), e->typePos, XF_TIME);
         }
-        if (!v->xing){                                 /* Scan's sweep: a crossfade each time the focus moves 0.03 */
+        if (!v->xing && slot_quiet(&v->sl[1 - v->act])){   /* Scan's sweep: a crossfade each time the focus moves 0.03 */
             const res_slot *a = &v->sl[v->act];
             const float tau = sweep_tau(a->Q);
             if (tau < INFINITY){

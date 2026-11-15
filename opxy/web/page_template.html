@@ -50,6 +50,18 @@
   .cost b{ font-weight:600; font-size:12.5px; } .cost span{ font:600 16px ui-monospace,Menlo,monospace; }
   .cost span.over{ color:var(--acc); }
   .cost .ch{ grid-column:1 / -1; color:var(--dim); font-size:11.5px; }
+  .opts{ display:grid; grid-template-columns:1fr 1fr; gap:8px; }
+  @media (max-width:560px){ .opts{ grid-template-columns:1fr; } }
+  .opt{ background:var(--panel); border:1px solid var(--line); border-radius:12px; padding:9px 12px; display:flex; flex-direction:column; gap:5px; }
+  .opt .top{ display:flex; justify-content:space-between; align-items:center; gap:8px; }
+  .opt b{ font-weight:600; font-size:13px; }
+  .opt p{ margin:0; color:var(--dim); font-size:11.5px; line-height:1.4; }
+  .seg{ display:flex; border:1px solid var(--line); border-radius:9px; overflow:hidden; flex:none; }
+  .seg button{ background:transparent; color:var(--dim); border:0; padding:5px 10px; font:600 12px system-ui,sans-serif; cursor:pointer; }
+  .seg button + button{ border-left:1px solid var(--line); }
+  .seg button.on{ background:var(--acc); color:#111; }
+  .optbar{ display:flex; gap:8px; margin:6px 0 10px; flex-wrap:wrap; }
+  .optbar button{ background:var(--panel); color:var(--fg, #e9e9ec); border:1px solid var(--line); border-radius:9px; padding:6px 12px; font:600 12px system-ui,sans-serif; cursor:pointer; }
   details{ margin-top:18px; color:var(--dim); font-size:12.5px; }
   details summary{ cursor:pointer; color:var(--text); }
   details p, details li{ margin:6px 0; }
@@ -89,6 +101,10 @@
     <div><b>Prototype</b><span id="cx">–</span></div>
     <div class="ch">est. OP-XY cost per voice, mean / worst block · budget 3.5%</div>
   </div>
+
+  <h2>Prototype options</h2>
+  <div class="optbar"><button id="allon">All on</button><button id="alloff">All off (= reference)</button></div>
+  <div class="opts" id="opts"></div>
   <div class="status">
     <span id="voices">voices 0/8</span>
     <div class="meter"><i id="meter"></i></div>
@@ -100,8 +116,10 @@
     <p>Both engines run all the time on the same notes and knobs, so switching keeps held notes ringing. <b>Reference</b> is the finished C engine (c/resonator.c), frozen. <b>Prototype</b> (opxy/resonator_xy.c) is where the OP-XY changes go. <b>Difference</b> plays prototype minus reference: silence means they sound the same.</p>
     <ul>
       <li>Drag a knob up or down (or arrow keys); double-tap to reset it.</li>
-      <li>The cost readout is an estimate per voice per 64-sample block, from the per-part counts in OPXY_CONSTRAINTS.md, ×2.5 for device cycles, plus stock's own ~0.8%. It matches Hollow's measured runs to within about 0.5%. The device profiler is the real measure.</li>
+      <li>The cost readout is an estimate per voice per 64-sample block, counted part by part inside the engine as it runs (modes, Shimmer, strike, builds, Ripple/Spin/Whoop, output: the C_* table in resonator_xy.c, from OPXY_CONSTRAINTS.md's counts), ×2.5 for device cycles, plus stock's own ~0.8%. One held note at the defaults reads about 5.2%, near Hollow's measured 4.5–4.9%. The device profiler is the real measure.</li>
       <li>Worst block is mostly the note-on (building a body, the strike): play notes to see it.</li>
+      <li>Prototype options change only the prototype. With all of them off it is the reference exactly (Difference is silent). The reference's cost is the same per-part estimate with every option off.</li>
+      <li>Scan glide and Type glide change how the sound moves, not just its cost, so Difference isn't silent with them on; judge them by ear on Prototype.</li>
     </ul>
   </details>
 </main>
@@ -133,7 +151,18 @@ const AMP = [
   { id:'sustain', p:10, label:'Sustain', def:1, hint:v => Math.round(v * 100) + '%' },
   { id:'release', p:11, label:'Release', def:0.72, hint:v => fmtT(0.02 * Math.pow(500, v)) },
 ];
-const K = {}; for (const c of MAIN.concat(AMP)) K[c.id] = c.def; K.modes = 4;
+/* the prototype's options (params 14..21): the reference ignores them. All off = the reference, bit for bit. */
+const OPTS = [
+  { id:'o_lean', p:14, label:'Lean build', ch:['off','on'], v:[0,1], d:'A body works out only the modes in use, not all 32. Same sound; cheaper note-ons with few modes.' },
+  { id:'o_cache', p:15, label:'Body cache', ch:['off','on'], v:[0,1], d:'The last 8 bodies kept; a note with the same knobs copies one instead of building it. Same sound.' },
+  { id:'o_scan', p:16, label:'Scan glide', ch:['off','on'], v:[0,1], d:'Scan (turned, or sweeping) moves the mode levels directly instead of crossfading to a second body. No second set of modes running.' },
+  { id:'o_glide', p:17, label:'Type glide', ch:['off','on'], v:[0,1], d:'Type and Bloom rebuild the ringing body in place; its modes slide to the new pitches and levels instead of crossfading.' },
+  { id:'o_shim', p:18, label:'Shimmer as', ch:['PAF','4 osc','6 osc'], v:[0,0.5,1], d:'The Shimmer formant as 4 or 6 plain harmonic oscillators (each costs like a mode) instead of the PAF formula.' },
+  { id:'o_mtab', p:19, label:'Motion tables', ch:['off','on'], v:[0,1], d:'Ripple and Spin read their shapes from small tables instead of pow/cos/sin per mode. Same sound (within -80 dB).' },
+  { id:'o_silent', p:20, label:'Silent voices', ch:['off','on'], v:[0,1], d:'Modes stop at -90 dB (not -140), and a voice with nothing left to sound frees itself even while the key is held.' },
+  { id:'o_soft', p:21, label:'Soft clip', ch:['off','on'], v:[0,1], d:'A soft knee above 0.6 instead of the look-ahead limiter. Only differs when it is loud.' },
+];
+const K = {}; for (const c of MAIN.concat(AMP)) K[c.id] = c.def; K.modes = 4; for (const o of OPTS) K[o.id] = 0;
 try { const s = JSON.parse(localStorage.getItem('res-xyab1') || 'null'); if (s) Object.assign(K, s); } catch (e) {}
 const save = () => { try { localStorage.setItem('res-xyab1', JSON.stringify(K)); } catch (e) {} };
 
@@ -167,6 +196,17 @@ function knob(c, host){
     if (d !== undefined){ e.preventDefault(); e.stopPropagation(); setK(c, Math.min(1, Math.max(0, K[c.id] + d))); draw(); } });
   draw(); host.appendChild(el);
 }
+const optHost = document.getElementById('opts'), optDraw = [];
+for (const o of OPTS){
+  const el = document.createElement('div'); el.className = 'opt';
+  el.innerHTML = `<div class="top"><b>${o.label}</b><div class="seg" role="group" aria-label="${o.label}">${o.ch.map((c, i) => `<button data-i="${i}">${c}</button>`).join('')}</div></div><p>${o.d}</p>`;
+  const bs = [...el.querySelectorAll('button')];
+  const draw = () => bs.forEach((b, i) => { const on = Math.abs(K[o.id] - o.v[i]) < 1e-6; b.classList.toggle('on', on); b.setAttribute('aria-pressed', on); });
+  bs.forEach((b, i) => b.onclick = () => { setK(o, o.v[i]); draw(); });
+  optDraw.push(draw); draw(); optHost.appendChild(el);
+}
+document.getElementById('allon').onclick = () => { for (const o of OPTS) setK(o, o.v[1]); optDraw.forEach(f => f()); };
+document.getElementById('alloff').onclick = () => { for (const o of OPTS) setK(o, 0); optDraw.forEach(f => f()); };
 MAIN.forEach(c => knob(c, document.getElementById('main')));
 AMP.forEach(c => knob(c, document.getElementById('amp')));
 const mv = document.getElementById('mv');
@@ -226,7 +266,8 @@ class Res extends AudioWorkletProcessor {
     super(); const d = o.processorOptions; this.K = d.K; this.listen = d.listen; this.ready = false;
     const env = { sinf:Math.sin, cosf:Math.cos, powf:Math.pow, expf:Math.exp, logf:Math.log, log2f:Math.log2, exp2f:x => Math.pow(2, x), sin:Math.sin };
     WebAssembly.instantiate(d.wasm, { env }).then(r => { this.w = r.instance.exports; this.w.init(sampleRate);
-      const P = ['type','bloom','tune','shimmer','ripple','spin','whoop','scan','attack','decay','sustain','release','modes','root'];
+      const P = ['type','bloom','tune','shimmer','ripple','spin','whoop','scan','attack','decay','sustain','release','modes','root',
+                 'o_lean','o_cache','o_scan','o_glide','o_shim','o_mtab','o_silent','o_soft'];
       P.forEach((id, i) => this.w.set(i, this.K[id])); this.ready = true; });
     this.port.onmessage = m => { const x = m.data; if (!this.w) return;
       if (x.t === 'set'){ this.K[x.id] = x.v; this.w.set(x.p, x.v); }

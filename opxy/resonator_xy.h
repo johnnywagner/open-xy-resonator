@@ -36,6 +36,15 @@ typedef enum {
     RXY_RELEASE,    /* 20 ms .. 10 s                                                             default 0.72 */
     RXY_MODES,      /* mode count 1..32 (an integer; the cost scales with it)                    default 4    */
     RXY_ROOT,       /* the root (the body's fundamental) level: 0 off .. 1 as designed (the reference) default 1.00 */
+    /* optimisation toggles (0 off, 1 on): off = exactly the reference */
+    RXY_OPT_LEANBUILD,   /* build a body's used modes only, not all 32 */
+    RXY_OPT_CACHE,       /* reuse bodies already built for the same knobs (note-on, sweeps) */
+    RXY_OPT_SCANGLIDE,   /* Scan (knob and sweep) moves the mode gains in place: no crossfade, no second body */
+    RXY_OPT_TYPEGLIDE,   /* Type and Bloom glide the modes in place: no crossfade, no second body */
+    RXY_OPT_SHIMMER,     /* Shimmer: 0 the PAF layer; 0.5 four harmonic oscillators; 1 six */
+    RXY_OPT_MOTIONTAB,   /* Ripple and Spin from tables, not pow/sin per mode */
+    RXY_OPT_SILENT,      /* a voice with nothing left above -100 dB skips its work */
+    RXY_OPT_SOFTCLIP,    /* a soft clip in place of the look-ahead limiter */
     RXY_NUM_PARAMS
 } rxy_param;
 
@@ -44,8 +53,13 @@ typedef struct {
     float ratio[RXY_MAX_MODES];   /* overtone frequency / note frequency */
     float gain[RXY_MAX_MODES];    /* strike gain (normalised) */
     float tmul[RXY_MAX_MODES];    /* ring time as a share of the body's 12 s */
+    float rb[RXY_MAX_MODES], gb[RXY_MAX_MODES];   /* ratios before Tune, levels before Scan's spotlight (Scan glide) */
+    float spTop;                  /* the spotlight's top */
     int   used;                   /* modes in use */
 } rxy_body;
+
+/* a body kept for reuse, with the knobs it was built for */
+typedef struct { float Y, T, Sc, tune; int modes, lean, stamp, ok; rxy_body body; } rxy_cached;
 
 /* A voice holds two slots: the body it rings, and the one it is crossfading to when a knob moves. */
 typedef struct {
@@ -71,6 +85,11 @@ typedef struct {
     float ogu[RXY_MAX_MODES];     /* output gain without the crossfade weight */
     float g[RXY_MAX_MODES];       /* strike gain x output gain (for the level make-up) */
     int   top;                    /* modes [0, top) may hold state */
+    float sg[RXY_MAX_MODES];      /* gain glide: output gain relative to how the mode was struck (1 = as struck) */
+    float sgt[RXY_MAX_MODES];     /* ... and where it is gliding to */
+    float gs[RXY_MAX_MODES];      /* each mode's strike gain when it was struck */
+    float Scg;                    /* the Scan focus the glide gains are at */
+    int   sgm;                    /* the glide gains still moving */
 } rxy_slot;
 
 typedef struct {
@@ -88,6 +107,9 @@ typedef struct {
     rxy_slot sl[2];
     /* shimmer layer */
     float lT, lE, lA, lu, lgate; double pph;
+    /* Shimmer as harmonic oscillators (RXY_OPT_SHIMMER): harmonic number (0 free), state, angle, coefficients, gain */
+    int   ah[8]; float ax[8], ay[8], ath[8], ae2[8], ach[8], aog[8];
+    float cost;                   /* estimated OP-XY instructions spent on this voice since last read (see README) */
     float lc, lcp, lk2; int lcset;   /* the formant's centre as it glides (log2), where the carriers' mix ended, last block's k^2 */
 } rxy_voice;
 
@@ -105,6 +127,10 @@ typedef struct {
     float vb[RXY_BLOCK], xb[RXY_BLOCK];
     float dl[RXY_BLOCK], nx[RXY_BLOCK], lg, rec;   /* limiter: one block of delay */
     float ob[RXY_BLOCK]; int opos;            /* rendered block not yet handed out: any host buffer size gives the same sound */
+    /* optimisations */
+    int   o_lean, o_cache, o_scan, o_glide, o_shim, o_mtab, o_silent, o_soft;
+    rxy_cached cache[8]; int cstamp;          /* bodies built lately, by the knobs they were built for */
+    float rip_sh, rip_tab[257]; int rip_ok;
 } rxy_engine;
 
 void  rxy_init(rxy_engine *e, float sample_rate);
