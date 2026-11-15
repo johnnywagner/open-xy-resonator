@@ -1,11 +1,13 @@
 # Resonator: portable C engine
 
-The final Resonator sound as one small C99 library: `resonator.h` + `resonator.c` (about 700 lines).
+The final Resonator sound as one small C99 library: `resonator.h` + `resonator.c` (about 880 lines).
 - **No dependencies:** nothing beyond `<math.h>`.
-- **No allocation:** one `res_engine` struct of about 46 KB.
+- **No allocation:** one `res_engine` struct of about 54 KB.
 - **Single precision**, and it compiles as C or C++.
 
 It is a port of only what the mockup actually uses with its final settings. Everything else was removed (see "What was left out" below).
+
+For the OP-XY there is a second build of the same engine with **eco mode**, in `../opxy/` (`resonator_xy.{h,c}`): eco off, it is this engine sample for sample; eco on, it trims it for the OP-XY's processor. See `../opxy/README.md`.
 
 ## Why C
 
@@ -22,7 +24,7 @@ The engine has no threads, no file I/O and no platform code, so each port only w
 
 ```c
 #include "resonator.h"
-static res_engine e;                      // ~46 KB; static, global or heap
+static res_engine e;                      // ~54 KB; static, global or heap
 res_init(&e, 48000.0f);                   // any sample rate; call again if it changes
 res_set(&e, RES_TYPE, 0.5f);              // controls are 0..1 (RES_MODES: 1..32)
 res_note_on(&e, 60, 0.8f);                // MIDI note 0..127, velocity 0..1 (0 = note-off)
@@ -56,7 +58,7 @@ res_all_off(&e);                          // silence at once (panic)
 | | Root | the fundamental's level: 0 off .. 1 exactly as designed (the reference). Squared taper: 50 is −12 dB. Takes the Shimmer layer's fundamental with it; the overtones and the level make-up don't change | 1.0 |
 
 **How the knobs reach a ringing note:**
-- **Type, Bloom and Scan crossfade.** The note moves to the new body over 150 ms, the way the mockup's "crossfade" setting did, at any mode count.
+- **Type, Bloom and Scan crossfade.** The note moves to the new body over 150 ms, the way the mockup's "crossfade" setting did, at any mode count. Scan's sweep (above 50) crossfades each time the focus moves 0.03, and between those the levels follow it every block.
 - **Tune and Modes retune** the ringing modes in place.
 - **Shimmer, Ripple, Spin, Whoop, Root and the ADSR act at once.**
 
@@ -110,6 +112,10 @@ The loudness holds across mode counts: within 0.3 dB from 1 to 32 modes on every
 
 ## Changes since the first version
 
+- **Final review fixes:**
+  - Lowering Modes during a crossfade: the modes going out of use still counted in the crossfade's level match, so the new body could come in far too loud (one random test peaked near 50 times full scale). Their levels are now zeroed with them.
+  - Shimmer's phase wraps fully, so a note pitched past half the sample rate (a high note with Whoop, at a low sample rate) no longer runs the phase out of range.
+  - After Tune or Modes rebuild a sweeping body, its levels follow the sweep again at once.
 - **Scan sweeps faster at the top:** at 99 the sweep now takes 15 ms (was 69 ms); 51 is unchanged (about 9 s), with the same exponential spread between. The mockup still sweeps at the old speeds above 50.
 - **No limiter.** The look-ahead limiter (and its one block of delay) is gone; the output is the voices times the output gain. Keeping peaks in range is now the host's job (the OP-XY wants at most half scale per voice; see Level above for worst cases).
 - **Whoop's knob is mirrored**: below 50 the pitch comes up from below, above 50 down from above.
@@ -143,10 +149,10 @@ Scripts are in `tests/`; run them from that folder.
 
 | | 8 voices ringing | per voice |
 |---|---|---|
-| 4 modes | 0.9 % (1.2 % with Shimmer) | 0.11 % |
-| 8 modes | 1.4 % (1.8 %) | 0.17 % |
-| 16 modes | 2.3 % (2.9 %) | 0.29 % |
-| 32 modes | 3.9 % (4.6 %) | 0.49 % |
+| 4 modes | 0.7 % (0.9 % with Shimmer) | 0.09 % |
+| 8 modes | 1.1 % (1.4 %) | 0.14 % |
+| 16 modes | 1.9 % (2.3 %) | 0.24 % |
+| 32 modes | 3.6 % (4.1 %) | 0.45 % |
 
 Turning Type continuously while Scan sweeps adds about a third: each crossfade builds a new body, but only the per-mode weights change during the fade.
 
@@ -159,7 +165,7 @@ Turning Type continuously while Scan sweeps adds about a third: each crossfade b
 - **Body building** (`build_body`, `slot_geometry`) uses log/exp/pow. It runs only when a note starts, a crossfade begins, or Tune/Modes move, never per sample. On a small MCU, swap `powf`/`expf`/`log2f` for table or polynomial versions there first.
 - **Shimmer** costs one divide and three table lookups per sample per voice. On an MCU, put 1/(1 + k²s²) in a table indexed by k²s².
 - **Denormals.** Enable flush-to-zero where the platform has it. The engine already stops rung-out modes and envelopes, so there is little left to flush.
-- **OP-XY (Q31):** use `../CPU_PLAN.md` for the instruction counts.
+- **OP-XY (Q31):** start from the eco build in `../opxy/` (its README lists what may not carry over), and `../CPU_PLAN.md` for the instruction counts.
   - The lean loop maps one to one: `x, y, e2` in Q31, `q31::multiply` for each product, `r64` and the gain ramp as now.
   - The magic circle's x never swings wider than y (checked; the "keep it at 1/8 full scale" advice in the earlier plan was too cautious), so the state needs no extra headroom.
   - The body-building code can stay in float, or move to tables, since it is off the per-sample path.

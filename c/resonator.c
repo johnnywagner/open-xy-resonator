@@ -359,7 +359,7 @@ static void tune_voice(res_engine *e, res_voice *v){
         if (!sd->geo || fresh) slot_geometry(e, v, sd);
         const res_body *s = &sd->body;
         const int used = s->used, oldtop = sd->top;
-        for (int k = used; k < M; k++){ sd->tog[k] = 0.0f; sd->g[k] = 0.0f; sd->ftg[k] = 0.0f; }
+        for (int k = used; k < M; k++){ sd->tog[k] = 0.0f; sd->g[k] = 0.0f; sd->ftg[k] = 0.0f; sd->ogu[k] = 0.0f; }   /* modes out of use: silent, and out of the crossfade's level match */
         for (int k = 0; k < used; k++){
             if (fresh || k >= oldtop){ sd->sg[k] = 1.0f; sd->gs[k] = s->gain[k]; }   /* struck as built */
             const float ogn = w * sd->gw[k] * sd->sg[k], og = k == 0 ? ogn * e->root : ogn;   /* Root: the fundamental's level (only what is heard) */
@@ -586,7 +586,7 @@ static void shimmer(res_engine *e, res_voice *v, int len){
         vb[i] += A * m * car;
         if (h1 != 0.0f || dh1 != 0.0f){ float c1f = (float)ph + 0.25f; if (c1f >= 1.0f) c1f -= 1.0f; vb[i] += A * h1 * sin_turn(c1f); h1 += dh1; }
         A += da; fr += dfr; kk2 += dkk2;
-        ph += inc; if (ph >= 1.0) ph -= 1.0;
+        ph += inc; if (ph >= 1.0) ph -= floor(ph);   /* floor: a note pitched past half the sample rate (Whoop) still wraps */
         q0 += i0; if (q0 >= 1.0f) q0 -= 1.0f;
         q1 += i1; if (q1 >= 1.0f) q1 -= 1.0f;
     }
@@ -719,7 +719,7 @@ static void render_block(res_engine *e){
     if (e->dirty){                                     /* Tune or Modes moved: the ringing bodies rebuilt; Whoop, Spin or
                                                           Ripple moved: their gains and pitch set afresh (motion takes over) */
         for (int i = 0; i < RES_VOICES; i++){ res_voice *v = &e->v[i]; if (!v->on) continue;
-            if (e->dirty > 1) for (int s = 0; s < 2; s++) if (v->sl[s].has) slot_build(e, &v->sl[s]);
+            if (e->dirty > 1) for (int s = 0; s < 2; s++) if (v->sl[s].has){ slot_build(e, &v->sl[s]); v->sl[s].Scg = -1.0f; }   /* a sweeping body's levels follow again */
             tune_voice(e, v); }
         e->dirty = 0;
     }

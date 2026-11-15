@@ -2,7 +2,7 @@
  * Resonator: a struck modal resonator synth engine (mallet -> 1..32 modes).
  * Portable C99, single precision, no allocation, no dependencies beyond <math.h>.
  *
- *   res_engine e;                       // ~46 KB: allocate it statically or on the heap
+ *   res_engine e;                       // ~54 KB: allocate it statically or on the heap
  *   res_init(&e, 48000.0f);
  *   res_set(&e, RES_TYPE, 0.5f);        // every control is 0..1, except RES_MODES (1..32)
  *   res_note_on(&e, 60, 0.8f);          // MIDI note, velocity 0..1

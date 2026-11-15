@@ -1,8 +1,9 @@
 /*
- * Resonator: a struck modal resonator synth engine (mallet -> 1..32 modes).
+ * Resonator, OP-XY edition: the reference engine (../c/resonator.h) plus eco mode (RXY_ECO, on by default), which
+ * trims it for the OP-XY. With RXY_ECO = 0 it is the reference sample for sample.
  * Portable C99, single precision, no allocation, no dependencies beyond <math.h>.
  *
- *   rxy_engine e;                       // ~190 KB with the prototype's body grid: allocate it statically or on the heap
+ *   rxy_engine e;                       // ~270 KB (eco's body grid and Shimmer tables): static or on the heap
  *   rxy_init(&e, 48000.0f);
  *   rxy_set(&e, RXY_TYPE, 0.5f);        // every control is 0..1, except RXY_MODES (1..32)
  *   rxy_note_on(&e, 60, 0.8f);          // MIDI note, velocity 0..1
@@ -45,11 +46,10 @@ typedef struct {
     float ratio[RXY_MAX_MODES];   /* overtone frequency / note frequency */
     float gain[RXY_MAX_MODES];    /* strike gain (normalised) */
     float tmul[RXY_MAX_MODES];    /* ring time as a share of the body's 12 s */
-    float rb[RXY_MAX_MODES], gb[RXY_MAX_MODES];   /* ratios before Tune, levels before Scan's spotlight (Scan glide) */
+    float rb[RXY_MAX_MODES], gb[RXY_MAX_MODES];   /* ratios before Tune, levels before Scan's spotlight (sweep follow, Scan copy) */
     float spTop;                  /* the spotlight's top */
     int   used;                   /* modes in use */
 } rxy_body;
-
 
 /* A voice holds two slots: the body it rings, and the one it is crossfading to when a knob moves. */
 typedef struct {
@@ -78,10 +78,10 @@ typedef struct {
     float sg[RXY_MAX_MODES];      /* Scan's sweep follow: output gain relative to how the mode was struck (1 = as struck) */
     float gs[RXY_MAX_MODES];      /* each mode's strike gain when it was struck */
     float Scg;                    /* the Scan focus those gains are at */
-    int   gcopy;                  /* Scan copy: take the geometry from the other slot, not work it out */
-    unsigned char cull[RXY_MAX_MODES];
-    unsigned char lk[RXY_MAX_MODES];   /* Scan link: this mode is the other slot's mode times (kr + i ki), not run itself */
-    float kr[RXY_MAX_MODES], ki[RXY_MAX_MODES];   /* mode budget: fade this mode out this block, then stop it */
+    int   gcopy;                  /* eco's Scan copy: take the geometry from the other slot, not work it out */
+    unsigned char cull[RXY_MAX_MODES];   /* eco's mode budget: fade this mode out this block, then stop it */
+    unsigned char lk[RXY_MAX_MODES];     /* Scan link: this mode is the other slot's mode times (kr + i ki), not run itself */
+    float kr[RXY_MAX_MODES], ki[RXY_MAX_MODES];
 } rxy_slot;
 
 typedef struct {
