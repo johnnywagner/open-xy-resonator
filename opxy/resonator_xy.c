@@ -354,7 +354,7 @@ static void derive(rxy_engine *e){
     e->paf = clampf(K[RXY_SHIMMER], 0.0f, 1.0f);
     e->rippleT = clampf(K[RXY_RIPPLE], 0.0f, 1.0f);
     e->spinT = clampf(K[RXY_SPIN], 0.0f, 1.0f);
-    e->whoop = clampf(K[RXY_WHOOP], 0.0f, 1.0f);
+    e->whoop = 1.0f - clampf(K[RXY_WHOOP], 0.0f, 1.0f);   /* the knob mirrored: below 50 from below, above from above */
     e->scanK = clampf(K[RXY_SCAN], 0.0f, 1.0f);
     e->scan = e->scanK <= 0.5f ? e->scanK / 0.5f : 1.0f;          /* where a note's spotlight starts */
     int m = (int)lrintf(K[RXY_MODES]); e->modes = m < 1 ? 1 : m > M ? M : m;
@@ -570,7 +570,9 @@ static void glide_gains(rxy_voice *v, rxy_slot *sd, float Sc){
     spot_gains(&sd->body, Sc, tg);
     for (int k = 0; k < used; k++){
         r[k] = sd->gs[k] > 1e-9f ? tg[k] / sd->gs[k] : 0.0f;
-        const float a2 = mode_a2(sd, k) * sd->gw[k] * sd->gw[k];
+        const rxy_slot *src = sd == &v->sl[0] ? &v->sl[1] : &v->sl[0];
+        const float z2 = sd->lk[k] ? (sd->kr[k] * sd->kr[k] + sd->ki[k] * sd->ki[k]) * mode_a2(src, k) : mode_a2(sd, k);   /* Scan link: |kappa z|^2 */
+        const float a2 = z2 * sd->gw[k] * sd->gw[k];
         eo += a2 * sd->sg[k] * sd->sg[k]; en += a2 * r[k] * r[k];
     }
     const float nrm = en > 1e-20f && eo > 1e-20f ? sqrtf(eo / en) : 1.0f;
@@ -628,6 +630,19 @@ static void glide(rxy_engine *e, int n){
                 const float Sc = scan_at(a->Q, t);
                 if (fabsf(Sc - a->Sc) > 0.03f) begin_xfade(e, v, a->T, a->Q, Sc, a->Y, fminf(XF_TIME, fmaxf(0.02f, tau * 0.25f)));
             }
+        }
+        if (!e->o_scan){                               /* between those crossfades, each body's levels follow the sweep every
+                                                          block (as in the reference: a fast sweep outruns its crossfades) */
+            int moved = 0;
+            for (int s = 0; s < 2; s++){ rxy_slot *sd = &v->sl[s];
+                if (!sd->has || !(sweep_tau(sd->Q) < INFINITY)) continue;
+                const float Sc = scan_at(sd->Q, t);
+                if (fabsf(Sc - sd->Scg) > 1e-4f){
+                    glide_gains(v, sd, Sc);
+                    for (int k = 0; k < sd->body.used; k++) sd->sg[k] = sd->sgt[k];
+                    sd->sgm = 0; moved = 1; }
+            }
+            if (moved) tune_voice(e, v);
         }
         if (e->o_scan || e->o_glide){                  /* the glides' gains moving toward their targets */
             int mv = 0; for (int s = 0; s < 2; s++) if (v->sl[s].has) mv |= glide_step(v, &v->sl[s]);

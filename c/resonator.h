@@ -28,7 +28,7 @@ typedef enum {
     RES_SHIMMER,    /* formant layer over the harmonics + a brighter, harder strike              default 0.50 */
     RES_RIPPLE,     /* a wave of loudness running up through the overtones                       default 0.00 */
     RES_SPIN,       /* the sound pulses, overtones out of step                                   default 0.00 */
-    RES_WHOOP,      /* pitch steps onto the note through fifths/octaves: <50 from above, >50 below default 0.50 */
+    RES_WHOOP,      /* pitch steps onto the note through fifths/octaves: <50 from below, >50 above default 0.50 */
     RES_SCAN,       /* 0..50 a spotlight held fundamental .. top; 51..99 it sweeps down each note default 0.50 */
     RES_ATTACK,     /* 0.5 ms .. 2 s                                                             default 0.00 */
     RES_DECAY,      /* 20 ms .. 10 s (to the sustain level)                                      default 0.75 */
@@ -44,6 +44,8 @@ typedef struct {
     float ratio[RES_MAX_MODES];   /* overtone frequency / note frequency */
     float gain[RES_MAX_MODES];    /* strike gain (normalised) */
     float tmul[RES_MAX_MODES];    /* ring time as a share of the body's 12 s */
+    float rb[RES_MAX_MODES], gb[RES_MAX_MODES];   /* ratios before Tune, levels before Scan's spotlight (the sweep's follow) */
+    float spTop;                  /* the spotlight's top */
     int   used;                   /* modes in use */
 } res_body;
 
@@ -64,6 +66,9 @@ typedef struct {
     float ring[RES_MAX_MODES];    /* ring time, s */
     float tb[RES_MAX_MODES];      /* angle before Whoop */
     float gw[RES_MAX_MODES];      /* output gain before the crossfade weight (the ceiling's fold dips) */
+    float sg[RES_MAX_MODES];      /* Scan's sweep follow: output gain relative to how the mode was struck (1 = as struck) */
+    float gs[RES_MAX_MODES];      /* each mode's strike gain when it was struck */
+    float Scg;                    /* the Scan focus those gains are at */
     float f[RES_MAX_MODES];       /* frequency as heard (after the ceiling's fold) */
     float b[RES_MAX_MODES];       /* strike input gain */
     float og[RES_MAX_MODES], tog[RES_MAX_MODES];   /* output gain now, and its target this block */

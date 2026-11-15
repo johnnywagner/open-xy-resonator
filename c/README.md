@@ -46,7 +46,7 @@ res_all_off(&e);                          // silence at once (panic)
 | 4 | Shimmer | a formant over the note's harmonics, plus a brighter, harder strike | 0.50 |
 | 5 | Ripple | loudness running up through the overtones, 1.5 .. 7 rounds/s, front-loaded | 0 |
 | 6 | Spin | the sound pulses, 2 .. 16 Hz, overtones out of step, front-loaded | 0 |
-| 7 | Whoop | pitch steps onto the note through fifths and octaves (1 to 4 steps, a detent on each; turning between two counts morphs one into the next): below .5 from above, above .5 from below | 0.50 |
+| 7 | Whoop | pitch steps onto the note through fifths and octaves (1 to 4 steps, a detent on each; turning between two counts morphs one into the next): below .5 from below, above .5 from above | 0.50 |
 | 8 | Scan | 0 .. .5 a spotlight held from the fundamental to the top; .5 .. 1 it sweeps down each note, faster toward 1 | 0.50 |
 | | Attack | 0.5 ms .. 2 s | 0 |
 | | Decay | 20 ms .. 10 s, to the sustain level | 0.75 |
@@ -110,6 +110,8 @@ The loudness holds across mode counts: within 0.3 dB from 1 to 32 modes on every
 
 ## Changes since the first version
 
+- **Whoop's knob is mirrored**: below 50 the pitch comes up from below, above 50 down from above.
+- **Scan's sweep follows every block.** Above 50, the sweep moves on by crossfading to a new body each time the focus has moved 0.03. Near 99 the whole sweep takes well under 0.1 s, faster than crossfades (20 ms or more each) can follow, so it went down in a few big jumps, heard as a glitch on each note. Between crossfades, each body's levels now also follow the focus every block (its spotlight worked out again, the energy kept). Up to 50 nothing changes; slow sweeps sound as before; at the top the biggest jump in brightness in a block is about 3 to 4 times smaller.
 - **Whoop's knob is smooth.** The step count (1 to 4) used to jump at four points on the knob. Each count now sits on a detent (the middle of its old range, where it sounds exactly as before), and between two counts the extra first stop grows in, its interval and its time, so the sound morphs from one count to the next.
 - **Spin and Ripple glide.** Their LFOs used to run at rate × time-since-the-strike, so turning the knob jumped the LFO's position (more so the longer the note had rung) and fast turns sounded choppy. Each voice now keeps its own LFO phases, advanced each block at the current rate, and the two knobs glide to their new setting (~20 ms). A held knob sounds as before.
 - **Scan clicks at high values.** A crossfade could start on a slot whose last crossfade was still fading out, and cut it. It now waits.

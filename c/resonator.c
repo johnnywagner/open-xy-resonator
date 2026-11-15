@@ -183,7 +183,7 @@ static void build_body(res_body *s, float typePos, float bloom, float scan, floa
     const float wd = clampf(0.3f * log2f(fmaxf(1.05f, top)), 0.09f, 0.5f);
     float e = 0.0f;
     for (int k = 0; k < M; k++){
-        s->ratio[k] = r[k];
+        s->ratio[k] = r[k]; s->rb[k] = r[k]; s->gb[k] = g[k];
         float gk = 0.0f;
         if (k < count){
             const float q = log2f(r[k] / R) / wd;
@@ -193,8 +193,19 @@ static void build_body(res_body *s, float typePos, float bloom, float scan, floa
     }
     const float norm = 1.0f / sqrtf(e + 1e-6f);
     for (int k = 0; k < M; k++) s->gain[k] *= norm;
-    s->used = count;
+    s->used = count; s->spTop = top;
     tune_body(s, tune);
+}
+/* the strike gains a body would have with Scan's focus at scan (its spotlight alone worked out again) */
+static void spot_gains(const res_body *s, float scan, float *out){
+    const float R = powf(s->spTop, 0.93f * scan), wd = clampf(0.3f * log2f(fmaxf(1.05f, s->spTop)), 0.09f, 0.5f);
+    float e = 0.0f;
+    for (int k = 0; k < s->used; k++){
+        const float q = log2f(s->rb[k] / R) / wd;
+        out[k] = s->gb[k] * (0.04f + expf(-q * q) + (k == 0 ? 0.12f : 0.0f)); e += out[k] * out[k];
+    }
+    const float norm = 1.0f / sqrtf(e + 1e-6f);
+    for (int k = 0; k < s->used; k++) out[k] *= norm;
 }
 
 /* ---------------------------------------------------------------------------------------------------- */
@@ -265,7 +276,7 @@ static void derive(res_engine *e){
     e->paf = clampf(K[RES_SHIMMER], 0.0f, 1.0f);
     e->rippleT = clampf(K[RES_RIPPLE], 0.0f, 1.0f);
     e->spinT = clampf(K[RES_SPIN], 0.0f, 1.0f);
-    e->whoop = clampf(K[RES_WHOOP], 0.0f, 1.0f);
+    e->whoop = 1.0f - clampf(K[RES_WHOOP], 0.0f, 1.0f);   /* the knob mirrored: below 50 from below, above from above */
     e->scanK = clampf(K[RES_SCAN], 0.0f, 1.0f);
     e->scan = e->scanK <= 0.5f ? e->scanK / 0.5f : 1.0f;          /* where a note's spotlight starts */
     int m = (int)lrintf(K[RES_MODES]); e->modes = m < 1 ? 1 : m > M ? M : m;
@@ -342,7 +353,7 @@ static void tune_voice(res_engine *e, res_voice *v){
         int fresh = 0, inject = 0;
         if (sd->bt != sd->id){                         /* this slot now holds another body */
             sd->bt = sd->id; fresh = 1;
-            memset(sd->x, 0, sizeof sd->x); memset(sd->y, 0, sizeof sd->y); memset(sd->og, 0, sizeof sd->og); sd->top = 0;
+            memset(sd->x, 0, sizeof sd->x); memset(sd->y, 0, sizeof sd->y); memset(sd->og, 0, sizeof sd->og); sd->top = 0; sd->Scg = sd->Sc;
             if (v->t > 0 && v->pI >= v->pN){ inject = 1; sd->fin = FIN; }   /* a ringing note: as if struck with the rest */
             else sd->fin = 0;
         }
@@ -351,10 +362,11 @@ static void tune_voice(res_engine *e, res_voice *v){
         const int used = s->used, oldtop = sd->top;
         for (int k = used; k < M; k++){ sd->tog[k] = 0.0f; sd->g[k] = 0.0f; sd->ftg[k] = 0.0f; }
         for (int k = 0; k < used; k++){
-            const float ogn = w * sd->gw[k], og = k == 0 ? ogn * e->root : ogn;   /* Root: the fundamental's level (only what is heard) */
+            if (fresh || k >= oldtop){ sd->sg[k] = 1.0f; sd->gs[k] = s->gain[k]; }   /* struck as built */
+            const float ogn = w * sd->gw[k] * sd->sg[k], og = k == 0 ? ogn * e->root : ogn;   /* Root: the fundamental's level (only what is heard) */
             sd->tth[k] = sd->tb[k];                    /* Whoop (motion) re-aims it each block */
             if (k == 0 && slot == v->act) v->lT = sd->ring[0];
-            sd->ogu[k] = k == 0 ? sd->gw[k] * e->root : sd->gw[k];
+            sd->ogu[k] = k == 0 ? sd->gw[k] * sd->sg[k] * e->root : sd->gw[k] * sd->sg[k];
             sd->ftg[k] = og;
             sd->tog[k] = sd->fin > 0 ? og * (1.0f - (float)sd->fin / FIN) : og;
             sd->g[k] = s->gain[k] * ogn;                 /* the level make-up ignores Root, so the overtones stay put */
@@ -415,6 +427,22 @@ static void start_voice(res_engine *e, res_voice *v, int note, float vel){
 /* the other slot has faded out completely (the end of the last crossfade takes one block to fade its trace) */
 static int slot_quiet(const res_slot *sd){ for (int k = 0; k < sd->top; k++) if (sd->og[k] != 0.0f || sd->tog[k] != 0.0f) return 0; return 1; }
 
+/* Scan's sweep follow: the slot's output gains moved so its modes sound as if struck with the gains of its body at
+   Scan focus Sc (relative to the gains they were struck with), at the same overall energy as now */
+static void follow_gains(res_slot *sd, float Sc){
+    float tg[M], r[M], eo = 0.0f, en = 0.0f;
+    const int used = sd->body.used;
+    spot_gains(&sd->body, Sc, tg);
+    for (int k = 0; k < used; k++){
+        r[k] = sd->gs[k] > 1e-9f ? tg[k] / sd->gs[k] : 0.0f;
+        const float a2 = mode_a2(sd, k) * sd->gw[k] * sd->gw[k];
+        eo += a2 * sd->sg[k] * sd->sg[k]; en += a2 * r[k] * r[k];
+    }
+    const float nrm = en > 1e-20f && eo > 1e-20f ? sqrtf(eo / en) : 1.0f;
+    for (int k = 0; k < used; k++) sd->sg[k] = r[k] * nrm;
+    sd->Scg = Sc;
+}
+
 /* per block: crossfades running or starting */
 static void glide(res_engine *e, int n){
     for (int i = 0; i < RES_VOICES; i++){
@@ -438,6 +466,16 @@ static void glide(res_engine *e, int n){
                 if (fabsf(Sc - a->Sc) > 0.03f) begin_xfade(e, v, a->T, a->Q, Sc, a->Y, fminf(XF_TIME, fmaxf(0.02f, tau * 0.25f)));
             }
         }
+        /* Between those crossfades, each body's levels follow the sweep every block: near 99 the sweep is over in
+           well under 0.1 s, faster than crossfades can follow (each takes 20 ms or more), and alone they jumped it
+           down in a few big steps, heard as a glitch on each note. Below 51 nothing sweeps and nothing changes. */
+        int moved = 0;
+        for (int s = 0; s < 2; s++){ res_slot *sd = &v->sl[s];
+            if (!sd->has || !(sweep_tau(sd->Q) < INFINITY)) continue;
+            const float Sc = scan_at(sd->Q, t);
+            if (fabsf(Sc - sd->Scg) > 1e-4f){ follow_gains(sd, Sc); moved = 1; }
+        }
+        if (moved) tune_voice(e, v);
     }
 }
 
