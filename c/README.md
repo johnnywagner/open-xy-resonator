@@ -34,7 +34,7 @@ res_all_off(&e);                          // silence at once (panic)
 - **One thread.** Call everything from the audio thread, or queue the calls yourself.
 - **Events take effect at the next 64-sample block** (1.3 ms at 48 kHz). Inside a block the engine renders in fixed blocks behind a small buffer, so the sound is bit-identical whatever buffer size the host uses (tested at 1, 17, 64 and 1000).
 - **The output is mono.** Copy it to both channels for stereo.
-- **Level:** a single note peaks around -10 to -15 dBFS. A built-in limiter holds everything under -1 dBFS.
+- **Level:** a single note peaks around -10 to -15 dBFS at the defaults. There is no limiter: the host keeps the peaks in range. Worst cases measured: one note at +6.8 dBFS (Type 99, 32 modes, Shimmer 99, low note, full velocity); an 8-note chord at the defaults about 0 dBFS; 8 low notes, 32 modes, Shimmer 99 about +15 dBFS.
 
 ## Controls
 
@@ -76,7 +76,7 @@ Everything else is fixed, with the values from the saved sound:
 - **Voices and output:**
   - 8 voices; stealing takes the oldest, fading it over 64 samples.
   - Output gain 0.175, the mockup's volume.
-  - Limiter: one block of look-ahead, −1 dBFS, recovering about 1 dB per 100 ms.
+  - No limiter (removed): no added latency, and headroom is the host's to manage.
 
 The constants are grouped at the top of `resonator.c` (`OUT_GAIN`, `CEILING_HZ`, `XF_TIME` …) for when a port needs to change one.
 
@@ -110,6 +110,7 @@ The loudness holds across mode counts: within 0.3 dB from 1 to 32 modes on every
 
 ## Changes since the first version
 
+- **No limiter.** The look-ahead limiter (and its one block of delay) is gone; the output is the voices times the output gain. Keeping peaks in range is now the host's job (the OP-XY wants at most half scale per voice; see Level above for worst cases).
 - **Whoop's knob is mirrored**: below 50 the pitch comes up from below, above 50 down from above.
 - **Scan's sweep follows every block.** Above 50, the sweep moves on by crossfading to a new body each time the focus has moved 0.03. Near 99 the whole sweep takes well under 0.1 s, faster than crossfades (20 ms or more each) can follow, so it went down in a few big jumps, heard as a glitch on each note. Between crossfades, each body's levels now also follow the focus every block (its spotlight worked out again, the energy kept). Up to 50 nothing changes; slow sweeps sound as before; at the top the biggest jump in brightness in a block is about 3 to 4 times smaller.
 - **Whoop's knob is smooth.** The step count (1 to 4) used to jump at four points on the knob. Each count now sits on a detent (the middle of its old range, where it sounds exactly as before), and between two counts the extra first stop grows in, its interval and its time, so the sound morphs from one count to the next.
@@ -133,7 +134,7 @@ Scripts are in `tests/`; run them from that folder.
 - **Against the mockup** (`make_scenarios.py`, `compare.py`, `render_mockup.js`): 39 scenarios, rendered by the C engine and by the mockup's own engine (`../resonator_dsp_reference.js`). They cover every control at several settings, live knob moves and crossfades, live mode-count changes, a chord with voice stealing, the ADSR, and both 44.1 and 48 kHz.
   - Against the mockup's lean loop: identical (0.00 dB, waveform correlation 1.000), except three cases where the C engine is intentionally different. The mockup capped its crossfade at 6 modes (a live mode change to 8). The C engine also brings new bodies in at the true amplitude (the mockup's lean loop was up to 0.4 dB off during Scan sweeps).
   - Against the phasor loop the mockup plays by default: within 0.15 dB (mean across frequency bands) in 32 of 39 scenarios. The rest are Whoop with Shimmer on (about 0.6 dB on average: the layer and the tuned overtones add with a slightly different phase), the mockup's 6-mode crossfade cap (live mode changes), and a chord steal (0.18 dB).
-- **Fuzzing** (`stress.c`): 18,000 random steps of notes, knobs, mode counts and buffer sizes at 22.05–192 kHz. No NaN or infinite samples; peak exactly at the limiter's 0.891. It also passes clean under AddressSanitizer and UndefinedBehaviorSanitizer.
+- **Fuzzing** (`stress.c`): 18,000 random steps of notes, knobs, mode counts and buffer sizes at 22.05–192 kHz. No NaN or infinite samples. It also passes clean under AddressSanitizer and UndefinedBehaviorSanitizer.
 - **Long notes:** a held 8-voice, 32-mode chord costs less over time, not more (no denormal slowdown). The motion clocks run in double precision, so Spin and Ripple stay steady on notes held for hours.
 - **Clicks:** each control jumped end to end on ringing notes. Nothing clicks. Attack 99 → 0 during an attack restarts as a 0.5 ms attack, which is what the setting means.
 

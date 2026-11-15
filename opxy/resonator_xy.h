@@ -36,7 +36,7 @@ typedef enum {
     RXY_RELEASE,    /* 20 ms .. 10 s                                                             default 0.72 */
     RXY_MODES,      /* mode count 1..32 (an integer; the cost scales with it)                    default 4    */
     RXY_ROOT,       /* the root (the body's fundamental) level: 0 off .. 1 as designed (the reference) default 1.00 */
-    RXY_ECO,        /* 0: exactly the reference engine; 1: eco mode, the OP-XY savings (see README)   default 0    */
+    RXY_ECO,        /* 1: eco mode, the OP-XY savings (see README); 0: exactly the reference engine   default 1    */
     RXY_NUM_PARAMS
 } rxy_param;
 
@@ -119,7 +119,6 @@ typedef struct {
     int   age, sid;
     unsigned int seed;
     float vb[RXY_BLOCK], xb[RXY_BLOCK];
-    float dl[RXY_BLOCK], nx[RXY_BLOCK], lg, rec;   /* limiter: one block of delay */
     float ob[RXY_BLOCK]; int opos;            /* rendered block not yet handed out: any host buffer size gives the same sound */
     /* eco mode (RXY_ECO) and its tables */
     int   eco;

@@ -10,7 +10,7 @@ static unsigned s = 7; static float fr(void){ s = s * 1103515245u + 12345u; retu
 int main(void){
     for (int scene = 0; scene < 12; scene++){
         const float sr = scene % 2 ? 44100.0f : 48000.0f;
-        res_init(&R, sr); rxy_init(&X, sr);
+        res_init(&R, sr); rxy_init(&X, sr); rxy_set(&X, RXY_ECO, 0);   /* eco off: the reference */
         double ed = 0, er = 0, mx = 0; float a[64], b[64];
         for (int blk = 0; blk < (int)(sr * 4 / 64); blk++){
             if (blk % 40 == 0){ int n = 36 + (int)(fr() * 48); float v = 0.2f + 0.8f * fr(); res_note_on(&R, n, v); rxy_note_on(&X, n, v); }

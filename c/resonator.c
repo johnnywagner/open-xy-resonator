@@ -6,7 +6,7 @@
  *     -> up to 2 x RES_MAX_MODES decaying sinusoids (magic-circle oscillators; two bodies while crossfading)
  *     + the Shimmer layer (a phase-aligned formant over the note's harmonics)
  *     -> amp envelope
- *   then all voices -> output gain -> a one-block look-ahead limiter.
+ *   then all voices -> output gain (no limiter: keeping the peaks in range is the host's job).
  * Everything that shapes the bodies is worked out once per block (or when a knob moves), never per sample.
  */
 #include "resonator.h"
@@ -21,7 +21,6 @@
 
 /* ---- fixed design values (the mockup's settings, hard-coded) ---- */
 #define OUT_GAIN     0.175f              /* the mockup's volume 35 x 0.5 */
-#define LIM_THR      0.891f              /* limiter: -1 dBFS */
 #define BODY_RING    12.0f               /* a body's longest ring, s (Damping 0) */
 #define CEILING_HZ   20000.0f            /* overtones above 0.9 x this fold down by octaves */
 #define XF_TIME      0.15f               /* crossfade when a knob moves, s */
@@ -672,8 +671,7 @@ void res_init(res_engine *e, float sample_rate){
     e->knob[RES_RIPPLE] = 0.0f; e->knob[RES_SPIN] = 0.0f; e->knob[RES_WHOOP] = 0.5f; e->knob[RES_SCAN] = 0.5f;
     e->knob[RES_ATTACK] = 0.0f; e->knob[RES_DECAY] = 0.75f; e->knob[RES_SUSTAIN] = 1.0f; e->knob[RES_RELEASE] = 0.72f;
     e->knob[RES_MODES] = 4.0f; e->knob[RES_ROOT] = 1.0f;
-    e->seed = 1234567u; e->lg = 1.0f; e->opos = RES_BLOCK;
-    e->rec = powf(10.0f, 1.0f / 20.0f * (float)RES_BLOCK / (0.1f * sample_rate));   /* limiter recovery: ~1 dB / 100 ms */
+    e->seed = 1234567u; e->opos = RES_BLOCK;
     derive(e);
     e->spin = e->spinT; e->ripple = e->rippleT;
 }
@@ -710,7 +708,7 @@ void res_note_off(res_engine *e, int note){
 }
 void res_all_off(res_engine *e){
     for (int i = 0; i < RES_VOICES; i++){ e->v[i].on = 0; e->v[i].pend = 0; e->v[i].fade = 0; }
-    memset(e->dl, 0, sizeof e->dl); memset(e->ob, 0, sizeof e->ob); e->lg = 1.0f;
+    memset(e->ob, 0, sizeof e->ob);
 }
 int res_active_voices(const res_engine *e){ int n = 0; for (int i = 0; i < RES_VOICES; i++) n += e->v[i].on; return n; }
 
@@ -739,13 +737,7 @@ static void render_block(res_engine *e){
       if (((wasS && !(e->spin > 0.005f)) || (wasR && !(e->ripple > 0.005f))) && e->dirty < 1) e->dirty = 1; }   /* gone: gains back */
     memset(blk, 0, sizeof(float) * n);
     for (int i = 0; i < RES_VOICES; i++) if (e->v[i].on) voice_block(e, &e->v[i], blk, n);
-    /* output gain, then the limiter one block behind: below -1 dBFS it does nothing */
-    float pn = 0.0f, pd = 0.0f;
-    for (int i = 0; i < n; i++){ const float x = blk[i] * OUT_GAIN; e->nx[i] = x; pn = fmaxf(pn, fabsf(x)); }
-    for (int i = 0; i < n; i++) pd = fmaxf(pd, fabsf(e->dl[i]));
-    const float g0 = e->lg, g1 = fminf(fminf(1.0f, e->lg * e->rec), fminf(LIM_THR / fmaxf(pd, 1e-9f), LIM_THR / fmaxf(pn, 1e-9f)));
-    for (int i = 0; i < n; i++){ blk[i] = e->dl[i] * (g0 + (g1 - g0) * (float)(i + 1) / (float)n); e->dl[i] = e->nx[i]; }
-    e->lg = g1;
+    for (int i = 0; i < n; i++) blk[i] *= OUT_GAIN;   /* output gain; no limiter: headroom is the host's to manage */
 }
 void res_process(res_engine *e, float *out, int frames){
     int o = 0;

@@ -6,7 +6,7 @@
  *     -> up to 2 x RXY_MAX_MODES decaying sinusoids (magic-circle oscillators; two bodies while crossfading)
  *     + the Shimmer layer (a phase-aligned formant over the note's harmonics)
  *     -> amp envelope
- *   then all voices -> output gain -> a one-block look-ahead limiter.
+ *   then all voices -> output gain (no limiter: keeping the peaks in range is the host's job).
  * Everything that shapes the bodies is worked out once per block (or when a knob moves), never per sample.
  *
  * Eco mode (RXY_ECO = 1) trims it for the OP-XY; off, this is the reference engine exactly. Eco:
@@ -15,7 +15,7 @@
  *   - Shimmer from wavetables of its formant, on the newest 2 voices only;
  *   - at most 48 modes ringing across all voices (the quietest fade out);
  *   - modes from 700 Hz to sr/6 in 16-bit fixed point (two at once on the Blackfin);
- *   - Ripple, Spin and the strike from tables; silent voices end early; a soft knee in place of the limiter.
+ *   - Ripple, Spin and the strike from tables; silent voices end early.
  */
 #include "resonator_xy.h"
 #include <math.h>
@@ -29,7 +29,6 @@
 
 /* ---- fixed design values (the mockup's settings, hard-coded) ---- */
 #define OUT_GAIN     0.175f              /* the mockup's volume 35 x 0.5 */
-#define LIM_THR      0.891f              /* limiter: -1 dBFS */
 #define BODY_RING    12.0f               /* a body's longest ring, s (Damping 0) */
 #define CEILING_HZ   20000.0f            /* overtones above 0.9 x this fold down by octaves */
 #define XF_TIME      0.15f               /* crossfade when a knob moves, s */
@@ -40,8 +39,7 @@
 /* Estimated OP-XY instructions per voice per 64-sample block, by part (README: from Hollow's counted table on the
    Blackfin, which came out at 2-3 device cycles each). Only an estimate, to compare the toggles; the profiler decides. */
 #define C_BASE      300                  /* envelope, control */
-#define C_OUT       550                  /* output stage with the look-ahead limiter */
-#define C_OUT_SOFT  150                  /* output stage with the soft clip */
+#define C_OUT       150                  /* output stage (amp envelope into the mix, output gain) */
 #define C_MODE      650                  /* one magic-circle mode (9 a sample + set-up) */
 #define C_MODE_IN   800                  /* ... while the strike feeds it */
 #define C_PAF       6300                 /* the Shimmer PAF layer */
@@ -792,7 +790,7 @@ static void voice_block(rxy_engine *e, rxy_voice *v, float *out, int len){
     }
     int any = 0, run = 0;
     const float stopE = e->eco ? 1e-9f : 1e-14f;
-    v->cost += (float)(C_BASE + (e->eco ? C_OUT_SOFT : C_OUT));
+    v->cost += (float)(C_BASE + C_OUT);
     if (v->pI < v->pN || v->nA > 1e-6f) v->cost += (float)(e->eco ? C_STRIKE_TAB : C_STRIKE);
     for (int i = 0; i < len; i++){
         float x = 0.0f;
@@ -870,7 +868,7 @@ static void voice_block(rxy_engine *e, rxy_voice *v, float *out, int len){
     /* eco: a voice with nothing left to sound ends now, whatever its envelope (it could only play silence) */
     if (e->eco && !run && !any && v->lA == 0.0f && v->lE == 0.0f && !v->fade && v->pI >= v->pN && v->nA <= 1e-6f
         && v->sl[0].fin == 0 && v->sl[1].fin == 0){
-        v->on = 0; v->cost += (float)C_SILENT - (float)(C_BASE + (e->eco ? C_OUT_SOFT : C_OUT));
+        v->on = 0; v->cost += (float)C_SILENT - (float)(C_BASE + C_OUT);
         return;
     }
     for (int i = 0; i < len; i++){
@@ -896,8 +894,8 @@ void rxy_init(rxy_engine *e, float sample_rate){
     e->knob[RXY_TYPE] = 0.5f; e->knob[RXY_BLOOM] = 0.5f; e->knob[RXY_TUNE] = 0.5f; e->knob[RXY_SHIMMER] = 0.5f;
     e->knob[RXY_RIPPLE] = 0.0f; e->knob[RXY_SPIN] = 0.0f; e->knob[RXY_WHOOP] = 0.5f; e->knob[RXY_SCAN] = 0.5f;
     e->knob[RXY_ATTACK] = 0.0f; e->knob[RXY_DECAY] = 0.75f; e->knob[RXY_SUSTAIN] = 1.0f; e->knob[RXY_RELEASE] = 0.72f;
-    e->knob[RXY_MODES] = 4.0f; e->knob[RXY_ROOT] = 1.0f;
-    e->seed = 1234567u; e->lg = 1.0f; e->opos = RXY_BLOCK;
+    e->knob[RXY_MODES] = 4.0f; e->knob[RXY_ROOT] = 1.0f; e->knob[RXY_ECO] = 1.0f;
+    e->seed = 1234567u; e->opos = RXY_BLOCK;
     for (int i = 0; i < 29; i++){                     /* the PAF's harmonics (to the 127th) at centre c = 2^(i/4), k = 0.55 c */
         const float c = exp2f((float)i / 4.0f), kk = 0.55f * c, q = 0.5f * kk * kk;
         const int n = (int)floorf(c); const float fr = c - (float)n;
@@ -909,7 +907,6 @@ void rxy_init(rxy_engine *e, float sample_rate){
             e->wt[i][j] = (float)sum; }
     }
     { unsigned int sd = 987654321u; for (int i = 0; i < 4096; i++){ sd = sd * 1664525u + 1013904223u; e->ntab[i] = (float)((double)sd / 2147483648.0 - 1.0); } }
-    e->rec = powf(10.0f, 1.0f / 20.0f * (float)RXY_BLOCK / (0.1f * sample_rate));   /* limiter recovery: ~1 dB / 100 ms */
     derive(e);
     e->spin = e->spinT; e->ripple = e->rippleT;
 }
@@ -946,7 +943,7 @@ void rxy_note_off(rxy_engine *e, int note){
 }
 void rxy_all_off(rxy_engine *e){
     for (int i = 0; i < RXY_VOICES; i++){ e->v[i].on = 0; e->v[i].pend = 0; e->v[i].fade = 0; }
-    memset(e->dl, 0, sizeof e->dl); memset(e->ob, 0, sizeof e->ob); e->lg = 1.0f;
+    memset(e->ob, 0, sizeof e->ob);
 }
 int rxy_active_voices(const rxy_engine *e){ int n = 0; for (int i = 0; i < RXY_VOICES; i++) n += e->v[i].on; return n; }
 
@@ -1017,23 +1014,7 @@ static void render_block(rxy_engine *e){
     if (e->eco) budget(e);
     memset(blk, 0, sizeof(float) * n);
     for (int i = 0; i < RXY_VOICES; i++) if (e->v[i].on) voice_block(e, &e->v[i], blk, n);
-    /* output gain, then the limiter one block behind: below -1 dBFS it does nothing */
-    if (e->eco){                                    /* eco: a soft knee, no look-ahead (the delay kept to line up):
-                                                          untouched below 0.6, bending smoothly to a ceiling at -1 dBFS */
-        const float T = 0.6f, w = 2.0f * (LIM_THR - T);
-        for (int i = 0; i < n; i++){
-            const float x = e->dl[i], ax = fabsf(x), t = ax - T;
-            const float y = t <= 0.0f ? ax : t < w ? T + t - t * t / (2.0f * w) : LIM_THR;
-            e->dl[i] = blk[i] * OUT_GAIN; blk[i] = x < 0.0f ? -y : y;
-        }
-        e->lg = 1.0f; return;
-    }
-    float pn = 0.0f, pd = 0.0f;
-    for (int i = 0; i < n; i++){ const float x = blk[i] * OUT_GAIN; e->nx[i] = x; pn = fmaxf(pn, fabsf(x)); }
-    for (int i = 0; i < n; i++) pd = fmaxf(pd, fabsf(e->dl[i]));
-    const float g0 = e->lg, g1 = fminf(fminf(1.0f, e->lg * e->rec), fminf(LIM_THR / fmaxf(pd, 1e-9f), LIM_THR / fmaxf(pn, 1e-9f)));
-    for (int i = 0; i < n; i++){ blk[i] = e->dl[i] * (g0 + (g1 - g0) * (float)(i + 1) / (float)n); e->dl[i] = e->nx[i]; }
-    e->lg = g1;
+    for (int i = 0; i < n; i++) blk[i] *= OUT_GAIN;   /* output gain; no limiter: headroom is the host's to manage */
 }
 void rxy_process(rxy_engine *e, float *out, int frames){
     int o = 0;

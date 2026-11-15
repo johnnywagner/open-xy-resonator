@@ -19,7 +19,7 @@ void *memcpy(void *d, const void *s, size_t n){ unsigned char *p = d; const unsi
 typedef struct { float sum, n, worst; } costacc;
 static void acc_add(costacc *a, float pct){ a->sum += pct; a->n += 1.0f; if (pct > a->worst) a->worst = pct; }
 
-static res_engine R; static rxy_engine X, X0;          /* X0: the prototype with every option off, for the reference's cost */
+static res_engine R; static rxy_engine X, X0;          /* X: eco on (its default); X0: eco off, for the reference's cost */
 static float OUT_R[128], OUT_X[128], OUT_0[64];
 static costacc AR, AX;
 
@@ -32,7 +32,7 @@ static void take(rxy_engine *e, costacc *a){
 static void block_r(float *out){ res_process(&R, out, 64); rxy_process(&X0, OUT_0, 64); take(&X0, &AR); }
 static void block_x(float *out){ rxy_process(&X, out, 64); take(&X, &AX); }
 
-EXPORT(init) void w_init(float sr){ res_init(&R, sr); rxy_init(&X, sr); rxy_init(&X0, sr); memset(&AR, 0, sizeof AR); memset(&AX, 0, sizeof AX); }
+EXPORT(init) void w_init(float sr){ res_init(&R, sr); rxy_init(&X, sr); rxy_init(&X0, sr); rxy_set(&X0, RXY_ECO, 0); memset(&AR, 0, sizeof AR); memset(&AX, 0, sizeof AX); }
 EXPORT(set) void w_set(int p, float v){ rxy_set(&X, (rxy_param)p, v); if (p < RXY_ECO){ res_set(&R, (res_param)p, v); rxy_set(&X0, (rxy_param)p, v); } }
 EXPORT(on) void w_on(int n, float v){ res_note_on(&R, n, v); rxy_note_on(&X, n, v); rxy_note_on(&X0, n, v); }
 EXPORT(off) void w_off(int n){ res_note_off(&R, n); rxy_note_off(&X, n); rxy_note_off(&X0, n); }

@@ -21,7 +21,7 @@ static void off3(int n){ res_note_off(&R, n); rxy_note_off(&X, n); rxy_note_off(
 static double lvl;
 static void run(int wl, const float *opt, double *db, acc *ax, acc *a0){
     const float sr = 48000.0f; s = 11u + (unsigned)wl;
-    res_init(&R, sr); rxy_init(&X, sr); rxy_init(&X0, sr);
+    res_init(&R, sr); rxy_init(&X, sr); rxy_init(&X0, sr); rxy_set(&X0, RXY_ECO, 0);
     rxy_set(&X, RXY_ECO, opt[0]);
     if (wl == 1){ set3(RXY_MODES, 16); set3(RXY_SCAN, 0.8f); set3(RXY_RIPPLE, 0.6f); set3(RXY_SPIN, 0.4f); }
     double ed = 0, er = 0, ex = 0; float a[64], b[64], c[64];

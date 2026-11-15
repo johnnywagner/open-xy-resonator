@@ -148,13 +148,13 @@ const AMP = [
   { id:'sustain', p:10, label:'Sustain', def:1, hint:v => Math.round(v * 100) + '%' },
   { id:'release', p:11, label:'Release', def:0.72, hint:v => fmtT(0.02 * Math.pow(500, v)) },
 ];
-/* eco mode (param 14): off, the prototype is the reference bit for bit */
+/* eco mode (param 14): on by default; off, the prototype is the reference bit for bit */
 const OPTS = [
-  { id:'eco', p:14, label:'Eco mode', ch:['off','on'], v:[0,1], d:'The OP-XY savings in one switch: bodies from a precomputed grid; Scan crossfades that copy the body and share one oscillator per mode; Shimmer from wavetables, on the newest 2 notes; at most 48 modes ringing in all; mid modes in 16-bit; Ripple, Spin and the strike from tables; silent voices freed; a soft knee instead of the limiter.' },
+  { id:'eco', p:14, label:'Eco mode', ch:['off','on'], v:[0,1], d:'The OP-XY savings in one switch: bodies from a precomputed grid; Scan crossfades that copy the body and share one oscillator per mode; Shimmer from wavetables, on the newest 2 notes; at most 48 modes ringing in all; mid modes in 16-bit; Ripple, Spin and the strike from tables; silent voices freed.' },
 ];
-const K = {}; for (const c of MAIN.concat(AMP)) K[c.id] = c.def; K.modes = 4; for (const o of OPTS) K[o.id] = 0;
-try { const s = JSON.parse(localStorage.getItem('res-xyab6') || 'null'); if (s) Object.assign(K, s); } catch (e) {}
-const save = () => { try { localStorage.setItem('res-xyab6', JSON.stringify(K)); } catch (e) {} };
+const K = {}; for (const c of MAIN.concat(AMP)) K[c.id] = c.def; K.modes = 4; for (const o of OPTS) K[o.id] = 1;
+try { const s = JSON.parse(localStorage.getItem('res-xyab7') || 'null'); if (s) Object.assign(K, s); } catch (e) {}
+const save = () => { try { localStorage.setItem('res-xyab7', JSON.stringify(K)); } catch (e) {} };
 
 let node = null, ctx = null;
 function send(m){ if (node) node.port.postMessage(m); }

@@ -10,7 +10,7 @@ link side by side. The OP-XY changes go here; the reference stays frozen.
 
 ## Eco mode (`RXY_ECO`, prototype only)
 
-One switch: `rxy_set(e, RXY_ECO, 1)`. Off (the default), the prototype is the reference bit for bit (`tests/null.c`). Each voice adds up its own estimated cost as it runs (`rxy_voice.cost`, from the `C_*` table at the top of resonator_xy.c); `tests/opts.c` prints eco against the reference.
+One switch, `RXY_ECO`, on by default here. Off (`rxy_set(e, RXY_ECO, 0)`), the prototype is the reference bit for bit (`tests/null.c`). Each voice adds up its own estimated cost as it runs (`rxy_voice.cost`, from the `C_*` table at the top of resonator_xy.c); `tests/opts.c` prints eco against the reference.
 
 What eco does:
 
@@ -23,7 +23,6 @@ What eco does:
 | 16-bit modes | Modes from 700 Hz to sr/6 in 16-bit block floating point (two at once on the Blackfin's dual MAC), emulated exactly | ~1 cent, noise far below |
 | Tables | Ripple's and Spin's shapes, the strike pulse and its noise from tables | −80 dB / small |
 | Silence | Modes stop at −90 dB (not −140); a voice with nothing left to sound frees itself | inaudible |
-| Output | A soft knee above 0.6 in place of the look-ahead limiter | differs only when loud |
 
 Estimated cost per voice (mean / worst block), eco off → on:
 
@@ -36,4 +35,4 @@ Estimated cost per voice (mean / worst block), eco off → on:
 
 Memory: the body grid is 21 × 17 × modes × 3 values (17 KB at 8 modes, 69 KB at 32 in 16 bits on the device); the Shimmer wavetables 29 × 512 (30 KB in 16 bits, a constant table). Root's cancellation of Shimmer's fundamental uses the PAF's own figure, so in eco it is close, not exact.
 
-Tried and dropped: building only the modes in use and a cache of recent bodies (the grid made both moot), Scan and Type glides (gains moved in place of crossfades: cheaper, but a different feel), and other Shimmer stand-ins (PAF with a reciprocal table, ModFM, 2–6 harmonic oscillators, boosting the body's own modes).
+Tried and dropped: a soft knee in place of the limiter (both engines now have no limiter at all), building only the modes in use and a cache of recent bodies (the grid made both moot), Scan and Type glides (gains moved in place of crossfades: cheaper, but a different feel), and other Shimmer stand-ins (PAF with a reciprocal table, ModFM, 2–6 harmonic oscillators, boosting the body's own modes).

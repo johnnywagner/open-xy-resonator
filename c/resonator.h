@@ -110,7 +110,6 @@ typedef struct {
     int   age, sid;
     unsigned int seed;
     float vb[RES_BLOCK], xb[RES_BLOCK];
-    float dl[RES_BLOCK], nx[RES_BLOCK], lg, rec;   /* limiter: one block of delay */
     float ob[RES_BLOCK]; int opos;            /* rendered block not yet handed out: any host buffer size gives the same sound */
 } res_engine;
 
