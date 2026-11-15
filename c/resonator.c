@@ -247,7 +247,7 @@ static float ripple_mean(float sh){
     return m / 64.0f;
 }
 /* scan focus at t seconds into a note: 0..50 held; 51..99 sweeping down from the top to a quarter */
-static float sweep_tau(float Q){ const float u = fminf(99.0f, Q * 100.0f); return u > 50.0f ? 2.0f * powf(0.0075f, (u - 50.0f) / 49.0f) : INFINITY; }
+static float sweep_tau(float Q){ const float u = fminf(99.0f, Q * 100.0f); return u > 50.0f ? 2.0f * powf(0.0016304f, (u - 50.0f) / 49.0f) : INFINITY; }   /* the sweep (4.6 tau) takes 9.2 s at 51 .. 15 ms at 99 */
 static float scan_at(float Q, float t){
     const float u = fminf(99.0f, Q * 100.0f);
     if (u <= 50.0f) return u / 50.0f;
