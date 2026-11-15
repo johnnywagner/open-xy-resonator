@@ -53,7 +53,6 @@ static const float V2_RING[NB][3] = { {0.60f,0.50f,0.45f}, {0.10f,0.07f,0.05f}, 
                                       {0.90f,0.60f,0.40f}, {0.75f,0.30f,0.15f}, {0.90f,0.20f,0.08f} };
 /* where each body sits on the Type knob (measured equal steps of change) */
 static const float TYPE_AT[NB] = { 0.0f, 0.32f, 0.54f, 0.76f, 0.90f, 0.99f };
-static const int   WHOOP_STOPS[5] = { 24, 19, 12, 7, 0 };
 
 static float clampf(float x, float a, float b);
 /* a mode's state is expressed for angle th; keep its coefficients with it */
@@ -200,15 +199,15 @@ static void build_body(res_body *s, float typePos, float bloom, float scan, floa
 /* ---------------------------------------------------------------------------------------------------- */
 /* motion */
 static float whoop_factor(float u, float t){
+    /* the pitch starts up to two octaves off (24 semitones at the knob's ends, less nearer the middle) and glides
+       onto the note, slowing as it lands: offset x (1 - t/T)^2. T: ~0.11 s for a small Whoop, ~0.24 s at the ends */
     const float a = fabsf(u - 0.5f) * 2.0f;
     if (a < 0.04f) return 1.0f;
-    int steps = 1 + (int)floorf((a - 0.04f) / 0.96f * 4.0f); if (steps > 4) steps = 4;
-    const int *S = WHOOP_STOPS + (4 - steps); const int ns = steps + 1;
-    const float D = 0.11f - 0.05f * a, G = 0.03f, dir = u < 0.5f ? 1.0f : -1.0f;
-    const float seg = t / D; const int i = (int)floorf(seg);
-    if (i >= ns - 1) return 1.0f;
-    const float local = (seg - (float)i) * D, gg = smooth01(clampf((local - (D - G)) / G, 0.0f, 1.0f));
-    return exp2f(dir * ((float)S[i] + (float)(S[i + 1] - S[i]) * gg) / 12.0f);
+    const float w = (a - 0.04f) / 0.96f;
+    const float T = (1.0f + 3.0f * w) * (0.11f - 0.05f * a);
+    if (t >= T) return 1.0f;
+    const float r = 1.0f - t / T, dir = u < 0.5f ? 1.0f : -1.0f;
+    return exp2f(dir * 24.0f * w * r * r / 12.0f);
 }
 static int whoop_on(float u){ return fabsf(u - 0.5f) * 2.0f >= 0.04f; }
 typedef struct { float d, rate, ph; } spin_c;   /* Spin's depth (26 dB x u^0.45), rate (2 .. 16 Hz) and step between overtones */
