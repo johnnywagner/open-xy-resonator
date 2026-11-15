@@ -89,6 +89,7 @@ static float clampf(float x, float a, float b);
 /* a mode's state is expressed for angle th; keep its coefficients with it */
 static inline void set_angle(rxy_slot *sd, int k, float th){ sd->th[k] = th; sd->e2[k] = 2.0f * sinf(0.5f * th); sd->ch[k] = cosf(0.5f * th); }
 static float clampf(float x, float a, float b){ return x < a ? a : x > b ? b : x; }
+static const int   WHOOP_STOPS[5] = { 24, 19, 12, 7, 0 };
 static float smooth01(float a){ return a * a * (3.0f - 2.0f * a); }
 
 /* ---------------------------------------------------------------------------------------------------- */
@@ -288,15 +289,30 @@ static void spot_gains(const rxy_body *s, float scan, float *out){
 /* ---------------------------------------------------------------------------------------------------- */
 /* motion */
 static float whoop_factor(float u, float t){
-    /* the pitch starts up to two octaves off (24 semitones at the knob's ends, less nearer the middle) and glides
-       onto the note, slowing as it lands: offset x (1 - t/T)^2. T: ~0.11 s for a small Whoop, ~0.24 s at the ends */
+    /* The pitch steps onto the note through fifths and octaves (24, 19, 12, 7, 0 semitones: the last 1 to 4 stops),
+       holding each for D and gliding to the next over G. The knob sets how many steps, with a detent on each count
+       (the middle of each quarter of the knob's travel, where the counts sat before); between two counts the extra
+       first stop grows in, both its interval and its time, so turning the knob morphs one count into the next. */
     const float a = fabsf(u - 0.5f) * 2.0f;
     if (a < 0.04f) return 1.0f;
     const float w = (a - 0.04f) / 0.96f;
-    const float T = (1.0f + 3.0f * w) * (0.11f - 0.05f * a);
-    if (t >= T) return 1.0f;
-    const float r = 1.0f - t / T, dir = u < 0.5f ? 1.0f : -1.0f;
-    return exp2f(dir * 24.0f * w * r * r / 12.0f);
+    const float x = clampf(1.0f + (w - 0.125f) * 4.0f, 1.0f, 4.0f);
+    int i = (int)x; if (i > 3) i = 3;
+    const float st = (float)i + smooth01(clampf((x - (float)i - 0.25f) / 0.5f, 0.0f, 1.0f));   /* steps, 1..4 */
+    int n = (int)ceilf(st - 1e-6f); if (n < 1) n = 1;
+    const float f = st - (float)(n - 1);              /* how far the first stop has grown in (1: fully) */
+    const int *S = WHOOP_STOPS + (4 - n);
+    const float D = 0.11f - 0.05f * a, G = 0.03f, dir = u < 0.5f ? 1.0f : -1.0f;
+    const float d0 = D * f;                           /* the first stop's time */
+    float from, to, local, len;
+    if (t < d0){ from = (float)S[1] + ((float)S[0] - (float)S[1]) * f; to = (float)S[1]; local = t; len = d0; }
+    else {
+        const float seg = (t - d0) / D; const int j = (int)floorf(seg);
+        if (j >= n - 1) return 1.0f;
+        from = (float)S[j + 1]; to = (float)S[j + 2]; local = (seg - (float)j) * D; len = D;
+    }
+    const float g = fminf(G, len), gg = smooth01(clampf((local - (len - g)) / g, 0.0f, 1.0f));
+    return exp2f(dir * (from + (to - from) * gg) / 12.0f);
 }
 static int whoop_on(float u){ return fabsf(u - 0.5f) * 2.0f >= 0.04f; }
 typedef struct { float d, rate, ph; } spin_c;   /* Spin's depth (26 dB x u^0.45), rate (2 .. 16 Hz) and step between overtones */

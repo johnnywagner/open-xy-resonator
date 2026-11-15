@@ -28,7 +28,7 @@ typedef enum {
     RES_SHIMMER,    /* formant layer over the harmonics + a brighter, harder strike              default 0.50 */
     RES_RIPPLE,     /* a wave of loudness running up through the overtones                       default 0.00 */
     RES_SPIN,       /* the sound pulses, overtones out of step                                   default 0.00 */
-    RES_WHOOP,      /* pitch glides onto the note, up to 2 octaves: <50 from above, >50 below  default 0.50 */
+    RES_WHOOP,      /* pitch steps onto the note through fifths/octaves: <50 from above, >50 below default 0.50 */
     RES_SCAN,       /* 0..50 a spotlight held fundamental .. top; 51..99 it sweeps down each note default 0.50 */
     RES_ATTACK,     /* 0.5 ms .. 2 s                                                             default 0.00 */
     RES_DECAY,      /* 20 ms .. 10 s (to the sustain level)                                      default 0.75 */
