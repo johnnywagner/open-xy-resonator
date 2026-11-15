@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Resonator — OP-XY prototype A/B</title>
+<title>Resonator — reference vs eco</title>
 <style>
   :root{ --bg:#111113; --panel:#1b1b1f; --line:#2c2c32; --text:#e9e9ec; --dim:#8a8a93; --acc:#ff7a3d; --acc2:#4a8cff; }
   *{ box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
@@ -71,13 +71,13 @@
 <main>
   <header>
     <h1>Resonator</h1>
-    <span class="sub">the reference C engine and the OP-XY prototype, running side by side</span>
+    <span class="sub">the reference C engine and its eco mode for the OP-XY, running side by side</span>
   </header>
   <div class="bar">
     <button id="start">Tap to start audio</button>
     <div class="seg" id="eng">
       <button data-e="r" class="on">Reference</button>
-      <button data-e="x">Prototype</button>
+      <button data-e="x">Eco</button>
       <button data-e="d">Difference</button>
     </div>
     <div class="seg" id="oct"><button data-d="-1">Oct −</button><button id="octv" disabled style="color:var(--text)">C4</button><button data-d="1">Oct +</button></div>
@@ -98,12 +98,10 @@
   <div class="kb" id="kb"></div>
   <div class="cost" id="cost">
     <div><b>Reference</b><span id="cr">–</span></div>
-    <div><b>Prototype</b><span id="cx">–</span></div>
+    <div><b>Eco</b><span id="cx">–</span></div>
     <div class="ch">est. OP-XY cost per voice, mean / worst block · budget 3.5%</div>
   </div>
 
-  <h2>Prototype</h2>
-  <div class="opts" id="opts"></div>
   <div class="status">
     <span id="voices">voices 0/8</span>
     <div class="meter"><i id="meter"></i></div>
@@ -112,12 +110,12 @@
 
   <details>
     <summary>What this is</summary>
-    <p>Both engines run all the time on the same notes and knobs, so switching keeps held notes ringing. <b>Reference</b> is the finished C engine (c/resonator.c), frozen. <b>Prototype</b> (opxy/resonator_xy.c) is where the OP-XY changes go. <b>Difference</b> plays prototype minus reference: silence means they sound the same.</p>
+    <p>Both engines run all the time on the same notes and knobs, so switching keeps held notes ringing. <b>Reference</b> is the finished C engine (c/resonator.c). <b>Eco</b> is the OP-XY version (opxy/resonator_xy.c with eco mode on): bodies from a precomputed grid; Scan crossfades that copy the body and share one oscillator per mode; Shimmer from wavetables, on the newest 2 notes; at most 48 modes ringing in all; mid modes in 16-bit; Ripple, Spin and the strike from tables; silent voices freed. <b>Difference</b> plays eco minus reference.</p>
     <ul>
       <li>Drag a knob up or down (or arrow keys); double-tap to reset it.</li>
       <li>The cost readout is an estimate per voice per 64-sample block, counted part by part inside the engine as it runs (modes, Shimmer, strike, builds, Ripple/Spin/Whoop, output: the C_* table in resonator_xy.c, from OPXY_CONSTRAINTS.md's counts), ×2.5 for device cycles, plus stock's own ~0.8%. One held note at the defaults reads about 5.2%, near Hollow's measured 4.5–4.9%. The device profiler is the real measure.</li>
       <li>Worst block is mostly the note-on (building a body, the strike): play notes to see it.</li>
-      <li>Eco mode changes only the prototype. Off, it is the reference exactly (Difference is silent). The reference's cost is the same per-part estimate with eco off.</li>
+      <li>The reference's cost is the same per-part estimate, from the same engine with eco off (which is the reference bit for bit).</li>
           </ul>
   </details>
 </main>
@@ -148,13 +146,9 @@ const AMP = [
   { id:'sustain', p:10, label:'Sustain', def:1, hint:v => Math.round(v * 100) + '%' },
   { id:'release', p:11, label:'Release', def:0.72, hint:v => fmtT(0.02 * Math.pow(500, v)) },
 ];
-/* eco mode (param 14): on by default; off, the prototype is the reference bit for bit */
-const OPTS = [
-  { id:'eco', p:14, label:'Eco mode', ch:['off','on'], v:[0,1], d:'The OP-XY savings in one switch: bodies from a precomputed grid; Scan crossfades that copy the body and share one oscillator per mode; Shimmer from wavetables, on the newest 2 notes; at most 48 modes ringing in all; mid modes in 16-bit; Ripple, Spin and the strike from tables; silent voices freed.' },
-];
-const K = {}; for (const c of MAIN.concat(AMP)) K[c.id] = c.def; K.modes = 4; for (const o of OPTS) K[o.id] = 1;
-try { const s = JSON.parse(localStorage.getItem('res-xyab7') || 'null'); if (s) Object.assign(K, s); } catch (e) {}
-const save = () => { try { localStorage.setItem('res-xyab7', JSON.stringify(K)); } catch (e) {} };
+const K = {}; for (const c of MAIN.concat(AMP)) K[c.id] = c.def; K.modes = 4;
+try { const s = JSON.parse(localStorage.getItem('res-xyab8') || 'null'); if (s) Object.assign(K, s); } catch (e) {}
+const save = () => { try { localStorage.setItem('res-xyab8', JSON.stringify(K)); } catch (e) {} };
 
 let node = null, ctx = null;
 function send(m){ if (node) node.port.postMessage(m); }
@@ -186,16 +180,6 @@ function knob(c, host){
     if (d !== undefined){ e.preventDefault(); e.stopPropagation(); setK(c, Math.min(1, Math.max(0, K[c.id] + d))); draw(); } });
   draw(); host.appendChild(el);
 }
-const optHost = document.getElementById('opts'), optDraw = [];
-const near = (a, b) => Math.abs(a - b) < 1e-3;
-for (const o of OPTS){
-  const el = document.createElement('div'); el.className = 'opt';
-  el.innerHTML = `<div class="top"><b>${o.label}</b><div class="seg" role="group" aria-label="${o.label}">${o.ch.map((c, i) => `<button data-i="${i}">${c}</button>`).join('')}</div></div><p>${o.d}</p>`;
-  const bs = [...el.querySelectorAll('button')];
-  const draw = () => bs.forEach((b, i) => { const on = near(K[o.id], o.v[i]); b.classList.toggle('on', on); b.setAttribute('aria-pressed', on); });
-  bs.forEach((b, i) => b.onclick = () => { setK(o, o.v[i]); draw(); });
-  optDraw.push(draw); draw(); optHost.appendChild(el);
-}
 MAIN.forEach(c => knob(c, document.getElementById('main')));
 AMP.forEach(c => knob(c, document.getElementById('amp')));
 const mv = document.getElementById('mv');
@@ -209,8 +193,8 @@ velEl.oninput();
 
 let engine = 'r';
 function engNote(){
-  document.getElementById('engnote').textContent = { r:'Listening to the reference engine.', x:'Listening to the OP-XY prototype.',
-    d:'Listening to the difference (prototype − reference), 4× louder: silence means they match.' }[engine];
+  document.getElementById('engnote').textContent = { r:'Listening to the reference engine.', x:'Listening to eco mode.',
+    d:'Listening to the difference (eco − reference), 4× louder.' }[engine];
 }
 document.querySelectorAll('#eng button').forEach(b => b.onclick = () => {
   engine = b.dataset.e; document.querySelectorAll('#eng button').forEach(x => x.classList.toggle('on', x === b));
@@ -255,7 +239,7 @@ class Res extends AudioWorkletProcessor {
     super(); const d = o.processorOptions; this.K = d.K; this.listen = d.listen; this.ready = false;
     const env = { sinf:Math.sin, cosf:Math.cos, powf:Math.pow, expf:Math.exp, logf:Math.log, log2f:Math.log2, exp2f:x => Math.pow(2, x), sin:Math.sin, cos:Math.cos };
     WebAssembly.instantiate(d.wasm, { env }).then(r => { this.w = r.instance.exports; this.w.init(sampleRate);
-      const P = ['type','bloom','tune','shimmer','ripple','spin','whoop','scan','attack','decay','sustain','release','modes','root','eco'];
+      const P = ['type','bloom','tune','shimmer','ripple','spin','whoop','scan','attack','decay','sustain','release','modes','root'];
       P.forEach((id, i) => this.w.set(i, this.K[id])); this.ready = true; });
     this.port.onmessage = m => { const x = m.data; if (!this.w) return;
       if (x.t === 'set'){ this.K[x.id] = x.v; this.w.set(x.p, x.v); }
