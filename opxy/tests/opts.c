@@ -34,7 +34,7 @@ static void run(int wl, const float *opt, double *db, acc *ax, acc *a0){
         } else {
             if (blk % 40 == 0) on3(36 + (int)(fr() * 48), 0.2f + 0.8f * fr());
             if (blk % 40 == 30) off3(36 + (int)(fr() * 48));
-            if (blk % 7 == 0){ int p = (int)(fr() * RES_NUM_PARAMS); float v = p == RES_MODES ? 1 + fr() * 31 : fr(); set3(p, v); }
+            if (blk % 7 == 0){ int p = (int)(fr() * RES_NUM_PARAMS); if (p >= RES_NUM_PARAMS) p = RES_NUM_PARAMS - 1; float v = p == RES_MODES ? 1 + fr() * 31 : fr(); set3(p, v); }
         }
         res_process(&R, a, 64); rxy_process(&X, b, 64); rxy_process(&X0, c, 64);
         take(&X, ax); take(&X0, a0);

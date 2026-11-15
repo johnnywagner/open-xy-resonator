@@ -15,7 +15,7 @@ int main(void){
         for (int blk = 0; blk < (int)(sr * 4 / 64); blk++){
             if (blk % 40 == 0){ int n = 36 + (int)(fr() * 48); float v = 0.2f + 0.8f * fr(); res_note_on(&R, n, v); rxy_note_on(&X, n, v); }
             if (blk % 40 == 30){ int n = 36 + (int)(fr() * 48); res_note_off(&R, n); rxy_note_off(&X, n); }
-            if (blk % 7 == 0){ int p = (int)(fr() * RES_NUM_PARAMS); float v = p == RES_MODES ? 1 + fr() * 31 : fr(); res_set(&R, (res_param)p, v); rxy_set(&X, (rxy_param)p, v); }
+            if (blk % 7 == 0){ int p = (int)(fr() * RES_NUM_PARAMS); if (p >= RES_NUM_PARAMS) p = RES_NUM_PARAMS - 1; float v = p == RES_MODES ? 1 + fr() * 31 : fr(); res_set(&R, (res_param)p, v); rxy_set(&X, (rxy_param)p, v); }
             res_process(&R, a, 64); rxy_process(&X, b, 64);
             for (int i = 0; i < 64; i++){ const double d = (double)a[i] - b[i]; ed += d * d; er += (double)a[i] * a[i]; if (fabs(d) > mx) mx = fabs(d); }
         }

@@ -7,7 +7,7 @@ The final Resonator sound as one small C99 library: `resonator.h` + `resonator.c
 
 It is a port of only what the mockup actually uses with its final settings. Everything else was removed (see "What was left out" below).
 
-For the OP-XY there is a second build of the same engine with **eco mode**, in `../opxy/` (`resonator_xy.{h,c}`): eco off, it is this engine sample for sample; eco on, it trims it for the OP-XY's processor. See `../opxy/README.md`.
+For low-spec hardware (the OP-XY first) there is a lean **eco** engine, `../eco/resonator_eco.{h,c}`: this engine with cheaper bodies, Scan crossfades, Shimmer and motion, and nothing else in it. `../opxy/` holds a build with both in one file and an eco switch, for comparing them and estimating the OP-XY cost.
 
 ## Why C
 
@@ -165,7 +165,7 @@ Turning Type continuously while Scan sweeps adds about a third: each crossfade b
 - **Body building** (`build_body`, `slot_geometry`) uses log/exp/pow. It runs only when a note starts, a crossfade begins, or Tune/Modes move, never per sample. On a small MCU, swap `powf`/`expf`/`log2f` for table or polynomial versions there first.
 - **Shimmer** costs one divide and three table lookups per sample per voice. On an MCU, put 1/(1 + k²s²) in a table indexed by k²s².
 - **Denormals.** Enable flush-to-zero where the platform has it. The engine already stops rung-out modes and envelopes, so there is little left to flush.
-- **OP-XY (Q31):** start from the eco build in `../opxy/` (its README lists what may not carry over), and `../CPU_PLAN.md` for the instruction counts.
+- **OP-XY (Q31):** start from the lean eco engine in `../eco/` (`../opxy/README.md` lists what may not carry over), and `../CPU_PLAN.md` for the instruction counts.
   - The lean loop maps one to one: `x, y, e2` in Q31, `q31::multiply` for each product, `r64` and the gain ramp as now.
   - The magic circle's x never swings wider than y (checked; the "keep it at 1/8 full scale" advice in the earlier plan was too cautious), so the state needs no extra headroom.
   - The body-building code can stay in float, or move to tables, since it is off the per-sample path.

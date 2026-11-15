@@ -2,6 +2,8 @@
 
 `resonator_xy.{h,c}` is the reference engine (`../c/resonator.{h,c}`, renamed `rxy_` so the two link side by side) plus **eco mode**, which trims it for the OP-XY. Eco is one parameter, `RXY_ECO`, on by default. With `rxy_set(e, RXY_ECO, 0)` the engine is the reference, sample for sample (`tests/null.c`).
 
+For a port, the same eco engine on its own (no reference paths, no switch, no cost counting) is `../eco/resonator_eco.{h,c}`; it sounds the same sample for sample. This build is for comparing the two and estimating cost.
+
 - `OPXY_CONSTRAINTS.md`: what the OP-XY allows (from the Hollow port): budget, arithmetic, memory, SDK contract.
 - `tests/null.c`: eco off against the reference, same notes and knob moves: must print −300 dB (identical).
 - `tests/opts.c`: eco against the reference: how far apart, and the estimated OP-XY cost per voice.
