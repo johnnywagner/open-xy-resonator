@@ -36,22 +36,7 @@ typedef enum {
     RXY_RELEASE,    /* 20 ms .. 10 s                                                             default 0.72 */
     RXY_MODES,      /* mode count 1..32 (an integer; the cost scales with it)                    default 4    */
     RXY_ROOT,       /* the root (the body's fundamental) level: 0 off .. 1 as designed (the reference) default 1.00 */
-    /* optimisation toggles (0 off, 1 on): off = exactly the reference */
-    RXY_OPT_LEANBUILD,   /* build a body's used modes only, not all 32 */
-    RXY_OPT_CACHE,       /* reuse bodies already built for the same knobs (note-on, sweeps) */
-    RXY_OPT_SCANGLIDE,   /* Scan (knob and sweep) moves the mode gains in place: no crossfade, no second body */
-    RXY_OPT_TYPEGLIDE,   /* Type and Bloom glide the modes in place: no crossfade, no second body */
-    RXY_OPT_SHIMMER,     /* Shimmer: 0 the PAF layer; 1 from wavetables of the PAF */
-    RXY_OPT_MOTIONTAB,   /* Ripple and Spin from tables, not pow/sin per mode */
-    RXY_OPT_SILENT,      /* a voice with nothing left above -100 dB skips its work */
-    RXY_OPT_SOFTCLIP,    /* a soft clip in place of the look-ahead limiter */
-    RXY_OPT_BODYTAB,     /* bodies from a table worked out ahead (Type x Bloom grid), not built at each note-on */
-    RXY_OPT_SHIMVOICES,  /* Shimmer on: 0 every voice; 0.5 the newest 2; 1 the newest only */
-    RXY_OPT_BUDGET,      /* modes running across all voices at most: 0 no limit; 0.33 64; 0.67 48; 1 32 */
-    RXY_OPT_Q15,         /* modes from 700 Hz to sr/6 ring in 16-bit fixed point (the Blackfin runs two at once) */
-    RXY_OPT_STRIKETAB,   /* the strike's pulse and noise read from tables */
-    RXY_OPT_SCANLINK,    /* a Scan crossfade runs one oscillator per mode for both bodies (same sound, see README) */
-    RXY_OPT_SCANCOPY,    /* a Scan-only crossfade copies the ringing body and its geometry, new spotlight gains only (same sound) */
+    RXY_ECO,        /* 0: exactly the reference engine; 1: eco mode, the OP-XY savings (see README)   default 0    */
     RXY_NUM_PARAMS
 } rxy_param;
 
@@ -65,8 +50,6 @@ typedef struct {
     int   used;                   /* modes in use */
 } rxy_body;
 
-/* a body kept for reuse, with the knobs it was built for */
-typedef struct { float Y, T, Sc, tune; int modes, lean, stamp, ok; rxy_body body; } rxy_cached;
 
 /* A voice holds two slots: the body it rings, and the one it is crossfading to when a knob moves. */
 typedef struct {
@@ -92,11 +75,9 @@ typedef struct {
     float ogu[RXY_MAX_MODES];     /* output gain without the crossfade weight */
     float g[RXY_MAX_MODES];       /* strike gain x output gain (for the level make-up) */
     int   top;                    /* modes [0, top) may hold state */
-    float sg[RXY_MAX_MODES];      /* gain glide: output gain relative to how the mode was struck (1 = as struck) */
-    float sgt[RXY_MAX_MODES];     /* ... and where it is gliding to */
+    float sg[RXY_MAX_MODES];      /* Scan's sweep follow: output gain relative to how the mode was struck (1 = as struck) */
     float gs[RXY_MAX_MODES];      /* each mode's strike gain when it was struck */
-    float Scg;                    /* the Scan focus the glide gains are at */
-    int   sgm;                    /* the glide gains still moving */
+    float Scg;                    /* the Scan focus those gains are at */
     int   gcopy;                  /* Scan copy: take the geometry from the other slot, not work it out */
     unsigned char cull[RXY_MAX_MODES];
     unsigned char lk[RXY_MAX_MODES];   /* Scan link: this mode is the other slot's mode times (kr + i ki), not run itself */
@@ -119,8 +100,8 @@ typedef struct {
     rxy_slot sl[2];
     /* shimmer layer */
     float lT, lE, lA, lu, lgate; double pph;
-    int   shok;                   /* Shimmer allowed on this voice (RXY_OPT_SHIMVOICES) */
-    int   nI;                     /* strike noise: place in the noise table (RXY_OPT_STRIKETAB) */
+    int   shok;                   /* Shimmer allowed on this voice (eco: the newest 2) */
+    int   nI;                     /* strike noise: place in the noise table (eco) */
     float cost;                   /* estimated OP-XY instructions spent on this voice since last read (see README) */
     float lc, lcp, lk2; int lcset;   /* the formant's centre as it glides (log2), where the carriers' mix ended, last block's k^2 */
 } rxy_voice;
@@ -140,16 +121,14 @@ typedef struct {
     float vb[RXY_BLOCK], xb[RXY_BLOCK];
     float dl[RXY_BLOCK], nx[RXY_BLOCK], lg, rec;   /* limiter: one block of delay */
     float ob[RXY_BLOCK]; int opos;            /* rendered block not yet handed out: any host buffer size gives the same sound */
-    /* optimisations */
-    int   o_lean, o_cache, o_scan, o_glide, o_mtab, o_silent, o_soft;
-    rxy_cached cache[8]; int cstamp;          /* bodies built lately, by the knobs they were built for */
-    float rip_sh, rip_tab[257]; int rip_ok;
-    int   o_tab, o_shv, o_budget, o_q15, o_stab, o_wave, o_link, o_copy;
+    /* eco mode (RXY_ECO) and its tables */
+    int   eco;
+    float rip_sh, rip_tab[257]; int rip_ok;   /* Ripple's flash shape for its current setting */
 #ifndef WT_N
 #define WT_N 512                              /* Shimmer wavetable length */
 #endif
     float wt[29][WT_N + 1];                   /* Shimmer wavetables: one cycle at centres 2^(i/4), i = 0..28 */
-    /* the body grid (RXY_OPT_BODYTAB): per Type x Bloom point, per mode: log ratio, gain, log ring share */
+    /* the body grid (eco): per Type x Bloom point, per mode: log ratio, gain, log ring share */
     int   gN;                                 /* modes the grid holds (0: not built) */
     float grid[21 * 17][3][RXY_MAX_MODES];
     float ntab[4096];                         /* strike noise table */

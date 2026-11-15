@@ -1,5 +1,5 @@
-/* Each option of the prototype alone, then all together: how far from the reference it sounds, and the estimated
- * OP-XY cost per voice (mean over voice-blocks and the worst block), against the prototype with every option off.
+/* Eco mode against the reference: how far from it it sounds, and the estimated OP-XY cost per voice (mean over
+ * voice-blocks and the worst block), eco off -> on.
  *   cc -O2 -I../../c -I.. opts.c ../../c/resonator.c ../resonator_xy.c -lm -o opts && ./opts */
 #include "resonator.h"
 #include "resonator_xy.h"
@@ -22,7 +22,7 @@ static double lvl;
 static void run(int wl, const float *opt, double *db, acc *ax, acc *a0){
     const float sr = 48000.0f; s = 11u + (unsigned)wl;
     res_init(&R, sr); rxy_init(&X, sr); rxy_init(&X0, sr);
-    for (int p = RXY_OPT_LEANBUILD; p < RXY_NUM_PARAMS; p++) rxy_set(&X, (rxy_param)p, opt[p - RXY_OPT_LEANBUILD]);
+    rxy_set(&X, RXY_ECO, opt[0]);
     if (wl == 1){ set3(RXY_MODES, 16); set3(RXY_SCAN, 0.8f); set3(RXY_RIPPLE, 0.6f); set3(RXY_SPIN, 0.4f); }
     double ed = 0, er = 0, ex = 0; float a[64], b[64], c[64];
     const int nb = (int)(sr * 6 / 64);
@@ -43,26 +43,12 @@ static void run(int wl, const float *opt, double *db, acc *ax, acc *a0){
     *db = 10 * log10(ed / (er + 1e-30) + 1e-30); lvl = 10 * log10((ex + 1e-30) / (er + 1e-30));
 }
 int main(void){
-    /* option index (from RXY_OPT_LEANBUILD) and value; -1: every option on (Shimmer 4 osc, newest 2, budget 48) */
-    struct { const char *n; int o; float v; } T[] = {
-        {"none", 99, 0}, {"Lean build", 0, 1}, {"Body cache", 1, 1}, {"Scan glide", 2, 1}, {"Type glide", 3, 1},
-        {"Shim wavetable", 4, 1}, {"Scan link", 13, 1}, {"Scan copy", 14, 1}, {"Motion tables", 5, 1},
-        {"Silent voices", 6, 1}, {"Soft clip", 7, 1}, {"Body grid", 8, 1}, {"Shim newest 2", 9, 0.5f},
-        {"Shim newest 1", 9, 1}, {"Budget 64", 10, 0.33f}, {"Budget 48", 10, 0.67f}, {"Budget 32", 10, 1},
-        {"16-bit highs", 11, 1}, {"Strike tables", 12, 1}, {"ALL", -1, 0}, {"ALL but glides", -2, 0} };
     const char *wls[] = { "default chords", "16 modes, Scan 80, Ripple, Spin", "random knobs" };
-    const int NO = RXY_NUM_PARAMS - RXY_OPT_LEANBUILD, NT = (int)(sizeof T / sizeof T[0]);
+    printf("%-34s %8s %8s %18s %18s\n", "workload (eco off -> on)", "diff dB", "level", "mean %", "worst %");
     for (int wl = 0; wl < 3; wl++){
-        printf("\n== %s ==\n%-15s %8s %8s %18s %18s\n", wls[wl], "option", "diff dB", "level", "mean % (off->on)", "worst % (off->on)");
-        for (int t = 0; t < NT; t++){
-            float opt[32] = {0};
-            if (T[t].o >= 0 && T[t].o < NO) opt[T[t].o] = T[t].v;
-            else if (T[t].o < 0){ for (int j = 0; j < NO; j++) opt[j] = 1; opt[9] = 0.5f; opt[10] = 0.67f;
-                if (T[t].o == -2){ opt[2] = 0; opt[3] = 0; } }
-            double db; acc ax = {0}, a0 = {0};
-            run(wl, opt, &db, &ax, &a0);
-            printf("%-15s %8.1f %+8.1f %8.2f -> %5.2f %8.2f -> %5.2f\n", T[t].n, db, lvl, a0.sum / a0.n, ax.sum / ax.n, a0.worst, ax.worst);
-        }
+        float opt[1] = { 1 }; double db; acc ax = {0}, a0 = {0};
+        run(wl, opt, &db, &ax, &a0);
+        printf("%-34s %8.1f %+8.1f %8.2f -> %5.2f %8.2f -> %5.2f\n", wls[wl], db, lvl, a0.sum / a0.n, ax.sum / ax.n, a0.worst, ax.worst);
     }
     return 0;
 }
