@@ -42,19 +42,25 @@ static void run(int wl, const float *opt, double *db, acc *ax, acc *a0){
     *db = 10 * log10(ed / (er + 1e-30) + 1e-30);
 }
 int main(void){
-    const char *names[] = { "Lean build", "Body cache", "Scan glide", "Type glide", "Shimmer 4 osc", "Shimmer 6 osc",
-                            "Motion tables", "Silent voices", "Soft clip", "ALL (4 osc)", "ALL (6 osc)", "none" };
+    /* option index (from RXY_OPT_LEANBUILD) and value; -1: every option on (Shimmer 4 osc, newest 2, budget 48) */
+    struct { const char *n; int o; float v; } T[] = {
+        {"none", 99, 0}, {"Lean build", 0, 1}, {"Body cache", 1, 1}, {"Scan glide", 2, 1}, {"Type glide", 3, 1},
+        {"Shimmer 2 osc", 4, 0.33f}, {"Shimmer 4 osc", 4, 0.67f}, {"Shimmer 6 osc", 4, 1}, {"Motion tables", 5, 1},
+        {"Silent voices", 6, 1}, {"Soft clip", 7, 1}, {"Body grid", 8, 1}, {"Shim newest 2", 9, 0.5f},
+        {"Shim newest 1", 9, 1}, {"Budget 64", 10, 0.33f}, {"Budget 48", 10, 0.67f}, {"Budget 32", 10, 1},
+        {"16-bit highs", 11, 1}, {"Strike tables", 12, 1}, {"ALL (first 8)", -2, 0}, {"ALL", -1, 0} };
     const char *wls[] = { "default chords", "16 modes, Scan 80, Ripple, Spin", "random knobs" };
-    const int NO = RXY_NUM_PARAMS - RXY_OPT_LEANBUILD;
+    const int NO = RXY_NUM_PARAMS - RXY_OPT_LEANBUILD, NT = (int)(sizeof T / sizeof T[0]);
     for (int wl = 0; wl < 3; wl++){
         printf("\n== %s ==\n%-15s %10s %18s %18s\n", wls[wl], "option", "diff dB", "mean % (off->on)", "worst % (off->on)");
-        for (int t = 0; t < 12; t++){
-            float opt[16] = {0};
-            if (t < 4) opt[t] = 1; else if (t == 4) opt[4] = 0.5f; else if (t == 5) opt[4] = 1; else if (t < 9) opt[t - 1] = 1;
-            else if (t < 11){ for (int j = 0; j < NO; j++) opt[j] = 1; opt[4] = t == 9 ? 0.5f : 1; }
+        for (int t = 0; t < NT; t++){
+            float opt[32] = {0};
+            if (T[t].o >= 0 && T[t].o < NO) opt[T[t].o] = T[t].v;
+            else if (T[t].o < 0){ const int lim = T[t].o == -2 ? 8 : NO; for (int j = 0; j < lim; j++) opt[j] = 1;
+                opt[4] = 0.67f; if (lim > 9) opt[9] = 0.5f; if (lim > 10) opt[10] = 0.67f; }
             double db; acc ax = {0}, a0 = {0};
             run(wl, opt, &db, &ax, &a0);
-            printf("%-15s %10.1f %8.2f -> %5.2f %8.2f -> %5.2f\n", names[t], db, a0.sum / a0.n, ax.sum / ax.n, a0.worst, ax.worst);
+            printf("%-15s %10.1f %8.2f -> %5.2f %8.2f -> %5.2f\n", T[t].n, db, a0.sum / a0.n, ax.sum / ax.n, a0.worst, ax.worst);
         }
     }
     return 0;

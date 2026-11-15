@@ -2,7 +2,7 @@
  * Resonator: a struck modal resonator synth engine (mallet -> 1..32 modes).
  * Portable C99, single precision, no allocation, no dependencies beyond <math.h>.
  *
- *   rxy_engine e;                       // ~46 KB: allocate it statically or on the heap
+ *   rxy_engine e;                       // ~190 KB with the prototype's body grid: allocate it statically or on the heap
  *   rxy_init(&e, 48000.0f);
  *   rxy_set(&e, RXY_TYPE, 0.5f);        // every control is 0..1, except RXY_MODES (1..32)
  *   rxy_note_on(&e, 60, 0.8f);          // MIDI note, velocity 0..1
@@ -41,10 +41,15 @@ typedef enum {
     RXY_OPT_CACHE,       /* reuse bodies already built for the same knobs (note-on, sweeps) */
     RXY_OPT_SCANGLIDE,   /* Scan (knob and sweep) moves the mode gains in place: no crossfade, no second body */
     RXY_OPT_TYPEGLIDE,   /* Type and Bloom glide the modes in place: no crossfade, no second body */
-    RXY_OPT_SHIMMER,     /* Shimmer: 0 the PAF layer; 0.5 four harmonic oscillators; 1 six */
+    RXY_OPT_SHIMMER,     /* Shimmer: 0 the PAF layer; 0.33 two harmonic oscillators; 0.5/0.67 four; 1 six */
     RXY_OPT_MOTIONTAB,   /* Ripple and Spin from tables, not pow/sin per mode */
     RXY_OPT_SILENT,      /* a voice with nothing left above -100 dB skips its work */
     RXY_OPT_SOFTCLIP,    /* a soft clip in place of the look-ahead limiter */
+    RXY_OPT_BODYTAB,     /* bodies from a table worked out ahead (Type x Bloom grid), not built at each note-on */
+    RXY_OPT_SHIMVOICES,  /* Shimmer on: 0 every voice; 0.5 the newest 2; 1 the newest only */
+    RXY_OPT_BUDGET,      /* modes running across all voices at most: 0 no limit; 0.33 64; 0.67 48; 1 32 */
+    RXY_OPT_Q15,         /* modes from 700 Hz to sr/6 ring in 16-bit fixed point (the Blackfin runs two at once) */
+    RXY_OPT_STRIKETAB,   /* the strike's pulse and noise read from tables */
     RXY_NUM_PARAMS
 } rxy_param;
 
@@ -90,6 +95,7 @@ typedef struct {
     float gs[RXY_MAX_MODES];      /* each mode's strike gain when it was struck */
     float Scg;                    /* the Scan focus the glide gains are at */
     int   sgm;                    /* the glide gains still moving */
+    unsigned char cull[RXY_MAX_MODES];   /* mode budget: fade this mode out this block, then stop it */
 } rxy_slot;
 
 typedef struct {
@@ -107,8 +113,8 @@ typedef struct {
     rxy_slot sl[2];
     /* shimmer layer */
     float lT, lE, lA, lu, lgate; double pph;
-    /* Shimmer as harmonic oscillators (RXY_OPT_SHIMMER): harmonic number (0 free), state, angle, coefficients, gain */
-    int   ah[8]; float ax[8], ay[8], ath[8], ae2[8], ach[8], aog[8];
+    int   shok;                   /* Shimmer allowed on this voice (RXY_OPT_SHIMVOICES) */
+    int   nI;                     /* strike noise: place in the noise table (RXY_OPT_STRIKETAB) */
     float cost;                   /* estimated OP-XY instructions spent on this voice since last read (see README) */
     float lc, lcp, lk2; int lcset;   /* the formant's centre as it glides (log2), where the carriers' mix ended, last block's k^2 */
 } rxy_voice;
@@ -131,6 +137,12 @@ typedef struct {
     int   o_lean, o_cache, o_scan, o_glide, o_shim, o_mtab, o_silent, o_soft;
     rxy_cached cache[8]; int cstamp;          /* bodies built lately, by the knobs they were built for */
     float rip_sh, rip_tab[257]; int rip_ok;
+    int   o_tab, o_shv, o_budget, o_q15, o_stab;
+    /* the body grid (RXY_OPT_BODYTAB): per Type x Bloom point, per mode: log ratio, gain, log ring share */
+    int   gN;                                 /* modes the grid holds (0: not built) */
+    float grid[21 * 17][3][RXY_MAX_MODES];
+    float ntab[4096];                         /* strike noise table */
+    float q15th;                              /* angle above which modes ring in 16 bits */
 } rxy_engine;
 
 void  rxy_init(rxy_engine *e, float sample_rate);

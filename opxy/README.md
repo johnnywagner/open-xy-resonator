@@ -22,14 +22,22 @@ Each is a parameter on the prototype (`rxy_set(e, RXY_OPT_..., 0 or 1)`), so eve
 | Motion tables | Ripple/Spin shapes from tables, no pow/cos/sin per mode | −80 dB from reference |
 | Silent voices | Modes stop at −90 dB; a voice with nothing left frees itself | inaudible |
 | Soft clip | Soft knee above 0.6 instead of the look-ahead limiter | differs only when loud |
+| Body grid | Every Type × Bloom body worked out ahead (21 × 17, per mode count); note-on reads between 4 points | ~1 cent mean, 11 worst |
+| Shimmer as 2 osc | As 4/6 osc, two harmonics | −14 dB from PAF |
+| Shimmer on newest 1 / 2 | Older notes fade their Shimmer out | same for a single note |
+| Mode budget 64 / 48 / 32 | At most N modes across all voices; the quietest fade out over a block | quiet modes lost |
+| 16-bit highs | Modes 700 Hz–sr/6 in 16-bit block floating point (dual MAC on the Blackfin), emulated exactly | ~1 cent, noise far below |
+| Strike tables | Pulse from the sine table, noise from a 4096-sample table | small |
 
-Estimated cost per voice (mean / worst block), all options off → all on (Shimmer 4 osc):
+Estimated cost per voice (mean / worst block), all options off → all on (Shimmer 4 osc, Shimmer on newest 2, budget 48):
 
 | Workload | Off | All on |
 |---|---|---|
-| Default patch, one note | 5.0% / 10.1% | 3.0% / 4.4% |
-| Default patch, chords with Type moving | 6.2% / 11.4% | 3.6% / 6.0% |
-| 16 modes, Scan 80, Ripple, Spin | 17.0% / 26.9% | 8.7% / 17.4% |
-| Random knob moves, up to 32 modes | 18.3% / 55.0% | 7.9% / 25.8% |
+| Default patch, one note | 5.0% / 10.1% | 2.2% / 3.1% |
+| Default patch, chords with Type moving | 6.2% / 11.4% | 2.6% / 5.4% |
+| 16 modes, Scan 80, Ripple, Spin | 17.0% / 26.9% | 4.9% / 16.1% |
+| Random knob moves, up to 32 modes | 18.3% / 55.0% | 5.1% / 23.9% |
 
 Biggest single wins: Scan glide (no second set of modes during sweeps), Motion tables (Ripple/Spin), Shimmer as oscillators, Type glide; Lean build and the cache mainly cut the worst (note-on) block. Click check (energy above the modes, on fast detent turns): every option stays 40+ dB below the signal on fast knob turns; Type glide on a fast Type turn is the noisiest case (−44 dB vs the reference's −51 dB).
+
+The body grid's memory: 21 × 17 points × modes × 3 values (in 16 bits on the device: 17 KB at 8 modes, 69 KB at 32). It is rebuilt when Modes changes; on the device that belongs outside the audio callback. The worst block (note-on) is now mostly the strike, Shimmer and the modes starting, not the build.
