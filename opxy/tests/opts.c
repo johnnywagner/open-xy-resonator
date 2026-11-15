@@ -46,7 +46,7 @@ int main(void){
     /* option index (from RXY_OPT_LEANBUILD) and value; -1: every option on (Shimmer 4 osc, newest 2, budget 48) */
     struct { const char *n; int o; float v; } T[] = {
         {"none", 99, 0}, {"Lean build", 0, 1}, {"Body cache", 1, 1}, {"Scan glide", 2, 1}, {"Type glide", 3, 1},
-        {"Shim wavetable", 4, 1}, {"Scan link", 13, 1}, {"Motion tables", 5, 1},
+        {"Shim wavetable", 4, 1}, {"Scan link", 13, 1}, {"Scan copy", 14, 1}, {"Motion tables", 5, 1},
         {"Silent voices", 6, 1}, {"Soft clip", 7, 1}, {"Body grid", 8, 1}, {"Shim newest 2", 9, 0.5f},
         {"Shim newest 1", 9, 1}, {"Budget 64", 10, 0.33f}, {"Budget 48", 10, 0.67f}, {"Budget 32", 10, 1},
         {"16-bit highs", 11, 1}, {"Strike tables", 12, 1}, {"ALL", -1, 0}, {"ALL but glides", -2, 0} };

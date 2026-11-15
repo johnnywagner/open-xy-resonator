@@ -165,11 +165,12 @@ const OPTS = [
   { id:'o_budget', p:24, label:'Mode budget', ch:['off','64','48','32'], v:[0,0.33,0.67,1], all:2, d:'At most this many modes ringing across all voices; the quietest beyond it fade out over one block. Caps the cost however many notes ring.' },
   { id:'o_q15', p:25, label:'16-bit highs', ch:['off','on'], v:[0,1], d:'Modes from 700 Hz to about 7 kHz ring in 16-bit fixed point (two at once on the Blackfin); low, long modes stay 32-bit. Emulated here bit for bit.' },
   { id:'o_link', p:27, label:'Scan link', ch:['off','on'], v:[0,1], d:'A Scan crossfade runs one oscillator per mode for both bodies (they share frequencies and decays; the new one is the old one turned and scaled). Same sound as the reference, about 40% cheaper while crossfading.' },
+  { id:'o_copy', p:28, label:'Scan copy', ch:['off','on'], v:[0,1], d:'A crossfade for Scan alone copies the ringing body and its frequencies and decays, and works out only the new spotlight levels, instead of building the body again (as the Hollow port does). Same sound, bit for bit; cheaper sweeps.' },
   { id:'o_stab', p:26, label:'Strike tables', ch:['off','on'], v:[0,1], d:'The strike pulse from the sine table and its noise from a 4096-sample table, instead of sinf and a random number each sample.' },
 ];
 const K = {}; for (const c of MAIN.concat(AMP)) K[c.id] = c.def; K.modes = 4; for (const o of OPTS) K[o.id] = 0;
-try { const s = JSON.parse(localStorage.getItem('res-xyab4') || 'null'); if (s) Object.assign(K, s); } catch (e) {}
-const save = () => { try { localStorage.setItem('res-xyab4', JSON.stringify(K)); } catch (e) {} };
+try { const s = JSON.parse(localStorage.getItem('res-xyab5') || 'null'); if (s) Object.assign(K, s); } catch (e) {}
+const save = () => { try { localStorage.setItem('res-xyab5', JSON.stringify(K)); } catch (e) {} };
 
 let node = null, ctx = null;
 function send(m){ if (node) node.port.postMessage(m); }
@@ -273,7 +274,7 @@ class Res extends AudioWorkletProcessor {
     const env = { sinf:Math.sin, cosf:Math.cos, powf:Math.pow, expf:Math.exp, logf:Math.log, log2f:Math.log2, exp2f:x => Math.pow(2, x), sin:Math.sin, cos:Math.cos };
     WebAssembly.instantiate(d.wasm, { env }).then(r => { this.w = r.instance.exports; this.w.init(sampleRate);
       const P = ['type','bloom','tune','shimmer','ripple','spin','whoop','scan','attack','decay','sustain','release','modes','root',
-                 'o_lean','o_cache','o_scan','o_glide','o_shim','o_mtab','o_silent','o_soft','o_tab','o_shv','o_budget','o_q15','o_stab','o_link'];
+                 'o_lean','o_cache','o_scan','o_glide','o_shim','o_mtab','o_silent','o_soft','o_tab','o_shv','o_budget','o_q15','o_stab','o_link','o_copy'];
       P.forEach((id, i) => this.w.set(i, this.K[id])); this.ready = true; });
     this.port.onmessage = m => { const x = m.data; if (!this.w) return;
       if (x.t === 'set'){ this.K[x.id] = x.v; this.w.set(x.p, x.v); }

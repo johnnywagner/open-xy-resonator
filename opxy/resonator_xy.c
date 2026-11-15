@@ -55,6 +55,8 @@
 #define C_MODE_Q15  400                  /* a mode in 16 bits, two at once on the dual MAC */
 #define C_STRIKE_TAB 500                 /* the strike from tables (no sinf, no random numbers) */
 #define C_WAVE      1400                 /* Shimmer from wavetables: 2 interpolated reads a sample */
+#define C_COPY0     200                  /* Scan copy: copying the body and geometry, fixed part ... */
+#define C_COPY_K    150                  /*   ... and per mode (the spotlight gains again, the geometry copied) */
 #define C_LINK_K    150                  /* Scan link: the second body's share of a mode, 2 multiply-adds a sample */
 #define C_BUDGET_K  10                   /* the mode budget: per running mode (levels, pick the quietest) */
 #define GRID_T 21                        /* body grid: Type 0..5 in quarter steps */
@@ -362,7 +364,7 @@ static void derive(rxy_engine *e){
     e->o_lean = K[RXY_OPT_LEANBUILD] > 0.5f; e->o_cache = K[RXY_OPT_CACHE] > 0.5f; e->o_scan = K[RXY_OPT_SCANGLIDE] > 0.5f;
     e->o_glide = K[RXY_OPT_TYPEGLIDE] > 0.5f; e->o_mtab = K[RXY_OPT_MOTIONTAB] > 0.5f; e->o_silent = K[RXY_OPT_SILENT] > 0.5f;
     e->o_soft = K[RXY_OPT_SOFTCLIP] > 0.5f;
-    e->o_wave = K[RXY_OPT_SHIMMER] > 0.5f; e->o_link = K[RXY_OPT_SCANLINK] > 0.5f;
+    e->o_wave = K[RXY_OPT_SHIMMER] > 0.5f; e->o_link = K[RXY_OPT_SCANLINK] > 0.5f; e->o_copy = K[RXY_OPT_SCANCOPY] > 0.5f;
     e->o_tab = K[RXY_OPT_BODYTAB] > 0.5f; e->o_q15 = K[RXY_OPT_Q15] > 0.5f; e->o_stab = K[RXY_OPT_STRIKETAB] > 0.5f;
     e->o_shv = K[RXY_OPT_SHIMVOICES] < 0.25f ? 0 : K[RXY_OPT_SHIMVOICES] < 0.75f ? 2 : 1;
     { const float o = K[RXY_OPT_BUDGET]; e->o_budget = o < 1.0f / 6.0f ? 0 : o < 0.5f ? 64 : o < 5.0f / 6.0f ? 48 : 32; }
@@ -459,7 +461,17 @@ static void tune_voice(rxy_engine *e, rxy_voice *v){
             if (v->t > 0 && v->pI >= v->pN){ inject = 1; sd->fin = FIN; }   /* a ringing note: as if struck with the rest */
             else sd->fin = 0;
         }
-        if (!sd->geo || fresh) slot_geometry(e, v, sd);
+        if (!sd->geo || fresh){
+            if (sd->gcopy){                            /* Scan copy: frequencies, levels at the ceiling and decays as the other
+                                                          slot's (same body, same note); the strike gains are this body's own */
+                const rxy_slot *o = &v->sl[1 - slot]; const int u = sd->body.used;
+                memcpy(sd->f, o->f, sizeof sd->f); memcpy(sd->gw, o->gw, sizeof sd->gw); memcpy(sd->ring, o->ring, sizeof sd->ring);
+                memcpy(sd->rr, o->rr, sizeof sd->rr); memcpy(sd->r64, o->r64, sizeof sd->r64); memcpy(sd->tb, o->tb, sizeof sd->tb);
+                for (int k = 0; k < u; k++) sd->b[k] = sd->body.gain[k];
+                for (int k = u; k < M; k++){ sd->b[k] = 0.0f; sd->gw[k] = 0.0f; sd->rr[k] = 0.0f; }
+                sd->geo = 1; sd->gcopy = 0;
+            } else slot_geometry(e, v, sd);
+        }
         const rxy_body *s = &sd->body;
         const int used = s->used, oldtop = sd->top;
         for (int k = used; k < M; k++){ sd->tog[k] = 0.0f; sd->g[k] = 0.0f; sd->ftg[k] = 0.0f; }
@@ -517,7 +529,15 @@ static void link_xfade(rxy_voice *v){
 static void begin_xfade(rxy_engine *e, rxy_voice *v, float T, float Q, float Sc, float Y, float xfT){
     rxy_slot *a = &v->sl[v->act], *o = &v->sl[1 - v->act];
     o->T = T; o->Q = Q; o->Sc = Sc; o->Y = Y; o->id = ++e->sid; o->has = 1;
-    v->cost += slot_build(e, o);
+    if (e->o_copy && T == a->T && Y == a->Y && a->geo && a->body.used == (e->modes < 1 ? 1 : e->modes > M ? M : e->modes)){
+        /* Scan alone moved: the ringing body copied, only its spotlight gains worked out again (the same numbers a
+           build gives: the spotlight is the build's last step before Tune, and Tune changes only the ratios) */
+        o->body = a->body;
+        float g[M]; spot_gains(&o->body, Sc, g);
+        for (int k = 0; k < o->body.used; k++) o->body.gain[k] = g[k];
+        o->gcopy = 1;
+        v->cost += (float)(C_COPY0 + C_COPY_K * o->body.used);
+    } else { o->gcopy = 0; v->cost += slot_build(e, o); }
     v->xing = 1; v->xf = 0.002f; v->xfT = xfT;
     tune_voice(e, v);
     float eo = 0.0f, ei = 0.0f;

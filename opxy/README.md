@@ -24,6 +24,7 @@ Each is a parameter on the prototype (`rxy_set(e, RXY_OPT_..., 0 or 1)`), so eve
 | Body grid | Every Type × Bloom body worked out ahead (21 × 17, per mode count); note-on reads between 4 points | ~1 cent mean, 11 worst |
 | Shimmer as Wave | One cycle of the PAF at 29 centres (2^(i/4)), 512 points, harmonics to 127; 2 reads a sample | −27 dB from PAF, cheapest layer |
 | Scan link | A Scan-only crossfade runs one oscillator per mode for both bodies: same frequencies and decays, so the new mode is the old one times a fixed complex number (in the magic circle's (Re, y) frame, where it is a plain rotation) | identical (−119 dB) |
+| Scan copy | A Scan-only crossfade copies the ringing body and its geometry and reruns only the spotlight gains (as the Hollow port does) | identical (bit for bit) |
 | Shimmer on newest 1 / 2 | Older notes fade their Shimmer out | same for a single note |
 | Mode budget 64 / 48 / 32 | At most N modes across all voices; the quietest fade out over a block | quiet modes lost |
 | 16-bit highs | Modes 700 Hz–sr/6 in 16-bit block floating point (dual MAC on the Blackfin), emulated exactly | ~1 cent, noise far below |

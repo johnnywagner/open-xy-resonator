@@ -51,6 +51,7 @@ typedef enum {
     RXY_OPT_Q15,         /* modes from 700 Hz to sr/6 ring in 16-bit fixed point (the Blackfin runs two at once) */
     RXY_OPT_STRIKETAB,   /* the strike's pulse and noise read from tables */
     RXY_OPT_SCANLINK,    /* a Scan crossfade runs one oscillator per mode for both bodies (same sound, see README) */
+    RXY_OPT_SCANCOPY,    /* a Scan-only crossfade copies the ringing body and its geometry, new spotlight gains only (same sound) */
     RXY_NUM_PARAMS
 } rxy_param;
 
@@ -96,6 +97,7 @@ typedef struct {
     float gs[RXY_MAX_MODES];      /* each mode's strike gain when it was struck */
     float Scg;                    /* the Scan focus the glide gains are at */
     int   sgm;                    /* the glide gains still moving */
+    int   gcopy;                  /* Scan copy: take the geometry from the other slot, not work it out */
     unsigned char cull[RXY_MAX_MODES];
     unsigned char lk[RXY_MAX_MODES];   /* Scan link: this mode is the other slot's mode times (kr + i ki), not run itself */
     float kr[RXY_MAX_MODES], ki[RXY_MAX_MODES];   /* mode budget: fade this mode out this block, then stop it */
@@ -142,7 +144,7 @@ typedef struct {
     int   o_lean, o_cache, o_scan, o_glide, o_mtab, o_silent, o_soft;
     rxy_cached cache[8]; int cstamp;          /* bodies built lately, by the knobs they were built for */
     float rip_sh, rip_tab[257]; int rip_ok;
-    int   o_tab, o_shv, o_budget, o_q15, o_stab, o_wave, o_link;
+    int   o_tab, o_shv, o_budget, o_q15, o_stab, o_wave, o_link, o_copy;
 #ifndef WT_N
 #define WT_N 512                              /* Shimmer wavetable length */
 #endif
