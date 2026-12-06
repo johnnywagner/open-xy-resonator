@@ -1,0 +1,16 @@
+{
+  "schema": 1,
+  "sdk": "1.25",
+  "kind": "synth",
+  "description": "Struck and bowed resonant bodies: skins, strings, bells, glass, bars and bowls.",
+  "presetDefaults": {
+    "amp": {
+      "attack": 0,
+      "decay": 31485,
+      "release": 31698,
+      "sustain": 32767
+    },
+    "volume": 19693
+  },
+  "presets": "presets"
+}

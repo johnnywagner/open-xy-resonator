@@ -1,0 +1,68 @@
+{
+  "schema": 1,
+  "id": "resonator",
+  "name": "Resonator",
+  "parameters": [
+    {
+      "id": "body",
+      "label": "body",
+      "default": 0.500015,
+      "mapping": {
+        "kind": "linear",
+        "minimum": 0,
+        "maximum": 1
+      },
+      "display": "percent"
+    },
+    {
+      "id": "color",
+      "label": "color",
+      "default": 0.0,
+      "mapping": {
+        "kind": "linear",
+        "minimum": 0,
+        "maximum": 1
+      },
+      "display": "percent"
+    },
+    {
+      "id": "texture",
+      "label": "texture",
+      "default": 0.0,
+      "mapping": {
+        "kind": "linear",
+        "minimum": 0,
+        "maximum": 1
+      },
+      "display": "percent"
+    },
+    {
+      "id": "warble",
+      "label": "warble",
+      "default": 0.0,
+      "mapping": {
+        "kind": "linear",
+        "minimum": 0,
+        "maximum": 1
+      },
+      "display": "percent"
+    }
+  ],
+  "presets": {},
+  "resources": {
+    "voiceBytes": 600,
+    "voiceAlignment": 4,
+    "voiceCapacity": 8,
+    "sharedBytes": 0,
+    "outputPeakQ31": 2147483647,
+    "display": {
+      "stateBytes": 160,
+      "stateAlignment": 8,
+      "paths": 0,
+      "points": 0,
+      "nodes": 19,
+      "texts": 0,
+      "palette": 16
+    }
+  }
+}
